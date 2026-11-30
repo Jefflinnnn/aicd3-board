@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { ChevronRight, ExternalLink, Search } from "lucide-react"
+import { ChevronRight, Copy, ExternalLink, Search } from "lucide-react"
 import { toast } from "sonner"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Panel } from "@/components/common"
 import { Segmented } from "@/components/Segmented"
@@ -37,6 +38,43 @@ function byCompany(list: AppliedRole[]): [string, AppliedRole[]][] {
     groups.set(name, [...(groups.get(name) || []), a])
   }
   return [...groups].sort(([x], [y]) => x.localeCompare(y)).map(([name, roles]) => [name, roles.sort((a, b) => b.appliedAt - a.appliedAt)])
+}
+
+const COLUMNS = ["Student", "Email", "Company", "Role", "Location", "Status", "Applied", "Deadline", "Link"]
+
+/** One row per application, student by student, companies A to Z: what Copy puts on the clipboard. */
+export function applicationRows(students: StudentApplications[]): string[][] {
+  return students.flatMap((s) =>
+    byCompany([...s.applications]).flatMap(([company, roles]) =>
+      roles.map((a) => [
+        s.name || "", s.email, company, a.title, a.location, STATE_LABEL[a.state],
+        new Date(a.appliedAt).toISOString().slice(0, 10), a.deadline || "Rolling", a.url,
+      ]),
+    ),
+  )
+}
+
+/**
+ * Copies a table two ways at once: tab-separated text (pastes into Sheets or Excel as columns) and an HTML table
+ * (pastes into an email or a doc as a table). Falls back to the text alone where the browser can't do both.
+ */
+async function copyTable(rows: string[][]): Promise<void> {
+  const clean = (v: string) => v.replace(/[\t\r\n]+/g, " ").trim()
+  const text = [COLUMNS, ...rows].map((r) => r.map(clean).join("\t")).join("\n")
+  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+  const html = `<table><thead><tr>${COLUMNS.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows
+    .map((r) => `<tr>${r.map((v, i) => `<td>${i === r.length - 1 && v ? `<a href="${esc(v)}">${esc(v)}</a>` : esc(v)}</td>`).join("")}</tr>`)
+    .join("")}</tbody></table>`
+  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/plain": new Blob([text], { type: "text/plain" }),
+        "text/html": new Blob([html], { type: "text/html" }),
+      })])
+      return
+    } catch { /* some browsers refuse HTML: fall through to plain text */ }
+  }
+  await navigator.clipboard.writeText(text)
 }
 
 /**
@@ -90,6 +128,22 @@ export function Applications({ flash }: { flash?: boolean }) {
             <Input type="search" aria-label="Filter by student name or email" placeholder="Find a student" value={q} onChange={(e) => setQ(e.target.value)} className="h-9 w-48 pl-8" />
           </div>
           <Segmented label="Show" value={show} onChange={setShow} items={[["all", `All (${total})`], ["closed", `Closed (${closed})`]]} />
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9"
+            disabled={!rows.length}
+            title="Copy as a table: paste into Sheets, Excel, an email or a doc"
+            onClick={() => {
+              const table = applicationRows(rows)
+              copyTable(table).then(
+                () => toast(`Copied ${table.length} application${table.length === 1 ? "" : "s"}`, { description: "Paste into Sheets, Excel, an email or a doc." }),
+                () => toast("Couldn't copy.", { description: "Your browser blocked the clipboard; try again from this tab." }),
+              )
+            }}
+          >
+            <Copy className="size-3.5" /> Copy{q.trim() || show !== "all" ? " shown" : " all"}
+          </Button>
         </div>
       }
     >

@@ -47,7 +47,8 @@ function ago(t: number, now: number) {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" })
 }
 /** the GPU PC checks for Refresh now every 5 minutes; a check within the last 12 means it's listening */
-const listening = (st: RefreshStatus | null, now: number) => !!st?.requestCheck && !!now && now - st.requestCheck.at < 12 * 6e4
+// the PC checks every 5 minutes but notes it here only every 6 hours (so the checks don't wake the database)
+const listening = (st: RefreshStatus | null, now: number) => !!st?.requestCheck && !!now && now - st.requestCheck.at < 7 * 36e5
 
 /**
  * Admin: the job data refresh. One status line (what's happening, the schedule, and the two buttons: How d3 routes
@@ -88,10 +89,14 @@ export function Refresh() {
   const running = st?.runs[0]?.status === "running"
   useEffect(() => {
     if (mode !== "cloud") return
-    getRefreshStatus().then(apply, reloadIfStale)
-    // every 3 s while a run goes (the counts are eased between updates, so this is smooth enough)
-    const id = window.setInterval(() => getRefreshStatus().then(apply, reloadIfStale), running ? 3_000 : 60_000)
-    return () => window.clearInterval(id)
+    const poll = () => getRefreshStatus().then(apply, reloadIfStale)
+    poll()
+    // every 3 s while a run goes (the counts are eased between updates, so this is smooth enough); nothing while
+    // the tab is in the background, so an Admin page left open doesn't keep the database awake
+    const id = window.setInterval(() => { if (!document.hidden) poll() }, running ? 3_000 : 60_000)
+    const onShow = () => { if (!document.hidden) poll() }
+    document.addEventListener("visibilitychange", onShow)
+    return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", onShow) }
   }, [mode, apply, running])
 
   // a new run starts with the panel following it again
@@ -217,7 +222,7 @@ export function Refresh() {
                     ? ` · last scheduled run ${when(st.lastScheduled.at)}: ${st.lastScheduled.status}`
                     : ""}
                 {stale(st.lastScheduled, now) && st.lastScheduled ? ". The last scheduled run was over a day ago: check the PC is on and signed in." : ""}
-                {st.queue && heard && ` · picks up Refresh now every 5 minutes (checked ${ago(st.requestCheck!.at, now)})`}
+                {st.queue && heard && " · picks up Refresh now within 5 minutes"}
                 {st.queue && !heard && (
                   <span className={cn("block", now ? "text-warn" : "")}>
                     {`${notHeard}: Refresh now won't reach it until its request check is set up (scraper\\register_daily_refresh.ps1 -Url <this site>).`}
