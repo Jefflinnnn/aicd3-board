@@ -1,7 +1,8 @@
 "use client"
 
 import { degreeLabel, degreeLevels } from "@/lib/degree"
-import { Bookmark, Check, ExternalLink, Flag, Info } from "lucide-react"
+import { Bookmark, Check, ExternalLink, Flag, Info, Star } from "lucide-react"
+import { recordPickEvent } from "@/lib/picks"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -156,6 +157,16 @@ export function JobDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-5 px-6 py-5">
+          {job.pick && (
+            <div className="flex gap-2.5 rounded-lg border border-primary/30 bg-primary/[0.05] px-4 py-3 text-sm">
+              <Star className="mt-0.5 size-4 shrink-0 fill-primary text-primary" aria-hidden />
+              <div>
+                <p className="font-medium text-primary">Recommended by AICD3</p>
+                {job.pick.note && <p className="mt-0.5 text-foreground/85">{job.pick.note}</p>}
+                <p className="mt-1 text-xs text-muted-foreground">Highlighted by {job.pick.by} on {fmt(new Date(job.pick.at).toISOString().slice(0, 10))}</p>
+              </div>
+            </div>
+          )}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg bg-muted px-4 py-3 sm:grid-cols-3">
             {facts.map(([k, v]) => (
               <div key={k} className="min-w-0">
@@ -207,7 +218,7 @@ export function JobDialog({
           </Button>
           {job.url && (
             <Button asChild>
-              <a href={job.url} target="_blank" rel="noopener noreferrer">
+              <a href={job.url} target="_blank" rel="noopener noreferrer" onClick={() => recordPickEvent(job, "posting")}>
                 Open posting <ExternalLink className="size-4" />
               </a>
             </Button>

@@ -2,12 +2,13 @@
 
 import { useNow } from "@/lib/useNow"
 import { useMemo, useState } from "react"
-import { ArrowDown, ClipboardCheck, EyeOff, FileUp, Pencil, Plus, RotateCcw, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react"
+import { ArrowDown, ClipboardCheck, EyeOff, FileUp, Pencil, Plus, RotateCcw, Search, ShieldCheck, Star, Trash2, Undo2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Segmented } from "@/components/Segmented"
@@ -19,6 +20,7 @@ import { ReviewQueue } from "@/views/ReviewQueue"
 import { People } from "@/views/People"
 import { Applications } from "@/views/Applications"
 import { Refresh } from "@/views/Refresh"
+import { PickActivityPanel } from "@/views/PickActivity"
 import { reviewFlags, stage } from "@/lib/review"
 import { cn } from "@/lib/utils"
 import { useApp } from "@/lib/state"
@@ -60,6 +62,8 @@ export default function Admin() {
   const [formOpen, setFormOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [editing, setEditing] = useState<Job | null>(null)
+  const [pickFor, setPickFor] = useState<Job | null>(null)
+  const [pickNote, setPickNote] = useState("")
   const [editingStaged, setEditingStaged] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const [resetOpen, setResetOpen] = useState(false)
@@ -144,6 +148,15 @@ export default function Admin() {
   const list = jobs
     .filter((j) => (!q.trim() || [j.title, j.reqId || ""].join(" ").toLowerCase().includes(q.trim().toLowerCase())) && (co === "all" || j.company === co))
     .sort((a, b) => b.posted.localeCompare(a.posted) || a.title.localeCompare(b.title))
+  /* PREVIEW (demo only): highlight a role for AICD3 students, with an optional reason shown on the job board */
+  const openPick = (j: Job) => { setPickFor(j); setPickNote(j.pick?.note ?? "") }
+  const savePick = async (on: boolean) => {
+    if (!pickFor) return
+    const pick = on ? { note: pickNote.trim().slice(0, 280), by: me?.name || "Program staff", at: Date.now() } : undefined
+    await saveJobs([{ ...pickFor, pick }])
+    toast(on ? "Highlighted for AICD3 students" : "Highlight removed", { description: on ? "It now shows at the top of the job board." : undefined })
+    setPickFor(null)
+  }
   const openForm = (j: Job | null, inReview = false) => { setEditing(j); setEditingStaged(inReview); setFormKey((k) => k + 1); setFormOpen(true) }
   const pending = staged.filter((s) => s.review.status === "pending")
   const toReview = async (ids: string[]) => {
@@ -261,6 +274,9 @@ export default function Admin() {
       <Refresh />
 
       <ReviewQueue flash={flash === "admin-review"} onEdit={(sj) => openForm(sj, true)} />
+
+      {/* PREVIEW (demo only): how students responded to highlighted roles, and who */}
+      <PickActivityPanel />
 
       {/* what students sent in, side by side: both wait on staff */}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -433,6 +449,11 @@ export default function Admin() {
                     <td className="px-3"><StatusPill job={j} /></td>
                     <td className="px-5" onClick={(e) => e.stopPropagation()}>
                       <div className="flex justify-end gap-1">
+                        {mode === "preview" && (
+                          <Button size="icon" variant="ghost" className={cn("size-8", j.pick && "text-primary")} aria-pressed={!!j.pick} aria-label={j.pick ? `Edit the AICD3 highlight on ${j.title}` : `Highlight ${j.title} for AICD3 students`} title={j.pick ? "Highlighted for AICD3 students" : "Highlight for AICD3 students"} onClick={() => openPick(j)}>
+                            <Star className={cn("size-4", j.pick && "fill-primary")} />
+                          </Button>
+                        )}
                         <Button size="icon" variant="ghost" className="size-8" aria-label={`Edit ${j.title}`} title="Edit" onClick={() => openForm(j)}><Pencil className="size-4" /></Button>
                         <Button size="icon" variant="ghost" className="size-8" aria-label={`Send ${j.title} to the review queue`} title="Send to review" onClick={() => toReview([j.id])}><ClipboardCheck className="size-4" /></Button>
                         {j.closed ? (
@@ -591,6 +612,30 @@ export default function Admin() {
         }}
       />
       <ImportDialog open={importOpen} onOpenChange={setImportOpen} />
+
+      <Dialog open={!!pickFor} onOpenChange={(o) => { if (!o) setPickFor(null) }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><Star className="size-4 fill-primary text-primary" /> Highlight for AICD3 students</DialogTitle>
+            <DialogDescription>
+              {pickFor && <><b className="font-medium text-foreground">{pickFor.title}</b>, {coById(pickFor.company).name}. </>}
+              It shows at the top of the job board with a star, and in the role&apos;s details. Preview: this demo only.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="pick-note">Why it&apos;s worth a look (optional)</Label>
+            <Textarea id="pick-note" value={pickNote} maxLength={280} rows={3} placeholder="e.g. Builds ML models for target discovery; a past AICD3 student interned here." onChange={(e) => setPickNote(e.target.value)} />
+            <span className="self-end text-xs tabular-nums text-muted-foreground">{pickNote.length}/280</span>
+          </div>
+          <DialogFooter className="gap-2 sm:justify-between">
+            {pickFor?.pick ? <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => savePick(false)}>Remove highlight</Button> : <span />}
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => setPickFor(null)}>Cancel</Button>
+              <Button onClick={() => savePick(true)}>{pickFor?.pick ? "Save" : "Highlight"}</Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!purge} onOpenChange={(o) => !o && setPurge(null)}>
         <DialogContent className="w-[calc(100vw-2rem)] max-w-md">

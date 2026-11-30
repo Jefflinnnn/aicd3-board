@@ -19,6 +19,7 @@ import { useBackend } from "@/lib/backend"
 import { Gate } from "@/components/Gate"
 import { ReportDialog } from "@/components/ReportDialog"
 import { cn } from "@/lib/utils"
+import { recordPickEvent } from "@/lib/picks"
 import { spotlightLeave, spotlightMove, spotlightScroll } from "@/components/spotlight"
 import { AICD_LOGO_INNER } from "@/components/aicdLogo"
 import { CommandMenu, Keys } from "@/components/CommandMenu"
@@ -96,6 +97,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const backend = useBackend()
+  // read by openJob without re-creating it on every change (PREVIEW: highlighted-role activity)
+  const jobsRef = useRef<Job[]>([])
+  useEffect(() => { jobsRef.current = backend.jobs })
   const { mode, jobs, mine, prevVisit, setStatus } = backend
   // Staff (employees) are the people who can edit this page. "Student view" lets staff see the page as a student would.
   const isStaff = backend.me.canEdit
@@ -207,7 +211,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     leaveTimer.current = window.setTimeout(() => router.push(hrefFor(p)), 160)
   }, [router])
   const clearPendingFilter = useCallback(() => { setPendingFilter(null); setPendingTab(null) }, [])
-  const openJob = useCallback((id: string) => { setJobId(id); setJobOpen(true) }, [])
+  const openJob = useCallback((id: string) => {
+    setJobId(id)
+    setJobOpen(true)
+    recordPickEvent(jobsRef.current.find((j) => j.id === id), "opened")   // PREVIEW: highlighted-role activity (demo)
+  }, [])
   const isNew = useCallback(
     (j: Job) => {
       if (prevVisit == null) return false

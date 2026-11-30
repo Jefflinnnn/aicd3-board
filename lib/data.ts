@@ -48,6 +48,8 @@ export interface Job {
   note?: string
   /** Full-time roles: how well it fits, 0-100 (d3's fit probability). */
   score?: number
+  /** PREVIEW (demo only): staff highlighted this role for AICD3 students, with an optional reason. */
+  pick?: { note: string; by: string; at: number }
 }
 
 /** Why a posting is held back from students, and where it stands with staff. */
@@ -355,6 +357,17 @@ export function seedJobs(): Job[] {
     j.locations = [j.location, ...extra]
     if (j.mode !== "Onsite" && R2() < 0.25) j.locations.push("Remote (US)")
   }
+  // PREVIEW: two live computational roles highlighted by staff, so the demo shows AICD3 picks straight away
+  const notes = [
+    "Strong match for the ML in drug discovery track: the team builds the models, not just uses them.",
+    "Good fit if you want clinical-trial data experience; past AICD3 students interned on this team.",
+  ]
+  out
+    .filter((j) => j.category !== "development" && j.deadline && diffDays(parse(j.deadline), TODAY) >= 10)
+    .sort((a, b) => a.deadline.localeCompare(b.deadline))
+    .slice(0, 1)
+    .concat(out.filter((j) => j.category === "development" && j.deadline && diffDays(parse(j.deadline), TODAY) >= 10).slice(0, 1))
+    .forEach((j, i) => { j.pick = { note: notes[i], by: "Program staff", at: TODAY.getTime() - (i + 1) * 864e5 } })
   return out
 }
 
