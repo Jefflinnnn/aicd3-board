@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, BellRing, Check, ChevronDown, ExternalLink, Flag, ListFilter, NotebookPen, Plus, Search, X } from "lucide-react"
+import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, BellRing, Check, ChevronDown, ExternalLink, Flag, ListFilter, NotebookPen, Plus, Search, Star, X } from "lucide-react"
 import { toast } from "sonner"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -229,6 +229,9 @@ export default function JobBoard() {
   const cur = Math.min(page, pages)
   const pageRows = rows.slice((cur - 1) * pageSize, cur * pageSize)
 
+  /* PREVIEW: roles staff highlighted for AICD3 students, soonest deadline first */
+  const picks = jobs.filter((j) => j.pick && isLive(j)).sort((a, b) => (a.deadline || "9999").localeCompare(b.deadline || "9999"))
+
   /* reminders: roles I saved that close within 3 days */
   const urgent = jobs
     .filter((j) => saved.has(j.id) && isLive(j) && j.deadline && (daysLeft(j) as number) <= 3)
@@ -386,6 +389,40 @@ export default function JobBoard() {
             </ul>
           </div>
         </div>
+      )}
+
+      {picks.length > 0 && (
+        <section aria-labelledby="aicd3-picks" className="flex flex-col gap-2">
+          <h2 id="aicd3-picks" className="flex items-center gap-1.5 text-sm font-semibold">
+            <Star className="size-4 fill-primary text-primary" aria-hidden /> Recommended by AICD3
+            <span className="font-normal text-muted-foreground">· roles program staff think are worth a look</span>
+          </h2>
+          <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
+            {picks.map((j) => {
+              const st = applied.has(j.id) ? "applied" : saved.has(j.id) ? "saved" : null
+              const d = daysLeft(j)
+              return (
+                <li key={j.id}>
+                  <button
+                    type="button"
+                    onClick={() => openJob(j.id)}
+                    className="flex h-full w-full flex-col gap-1.5 rounded-lg border border-primary/30 bg-primary/[0.04] p-4 text-left transition-colors hover:bg-primary/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="text-xs font-semibold uppercase tracking-[0.07em] text-primary">{coById(j.company).name}</span>
+                    <span className="font-medium leading-snug">{j.title}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {jobLocations(j)[0]} · {j.deadline ? `apply by ${fmt(applyBy(j))}${d !== null ? ` (${d} day${d === 1 ? "" : "s"} left)` : ""}` : "rolling"}
+                    </span>
+                    {j.pick!.note && <span className="text-sm text-foreground/80">“{j.pick!.note}”</span>}
+                    <span className="mt-auto pt-1 text-xs text-muted-foreground">
+                      {st === "applied" ? "✓ You applied" : st === "saved" ? "Saved" : `Highlighted by ${j.pick!.by}`}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       )}
 
       <Segmented
@@ -605,6 +642,7 @@ export default function JobBoard() {
                           <td className={cn("min-w-[260px] px-2.5", py)}>
                             <div className="flex items-center gap-2">
                               <span className={cn("font-semibold", live && "text-foreground")}>{j.title}</span>
+                              {j.pick && <span className="mt-0.5 flex w-fit items-center gap-0.5 whitespace-nowrap rounded-full bg-primary/10 px-1.5 py-px text-[0.7rem] font-medium text-primary" title={j.pick.note || "Recommended by AICD3"}><Star className="size-3 fill-primary" aria-hidden />AICD3 pick</span>}
                               {isNew(j) && <NewBadge />}
                               {mine.notes[j.id] && (
                                 <Tooltip>
