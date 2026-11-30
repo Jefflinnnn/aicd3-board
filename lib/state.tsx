@@ -53,11 +53,13 @@ export interface JobFilters {
   posted: PostedFilter
   /** months "1"-"12" the internship can start in, or START_UNKNOWN */
   start: string[]
+  /** degree levels the posting is open to ("ms", "phd", "md"), or "unknown" (lib/degree.ts) */
+  degree: string[]
   status: StatusFilter
   /** only postings added since this person's previous visit (the dashboard's "new since" link) */
   newOnly?: boolean
 }
-export const EMPTY_FILTERS: JobFilters = { company: [], location: [], category: [], type: [], deadline: "", posted: "", start: [], status: "live" }
+export const EMPTY_FILTERS: JobFilters = { company: [], location: [], category: [], type: [], deadline: "", posted: "", start: [], degree: [], status: "live" }
 /** "state:CA" in the location filter matches every site in that state */
 export const STATE_PREFIX = "state:"
 /** "region:bay" in the location filter matches every Bay Area site (isBayArea in lib/data.ts) */
