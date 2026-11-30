@@ -15,17 +15,18 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { CatChip, DeadlineCell, LocationCell, NewBadge, PageHead, StatusPill } from "@/components/common"
+import { DEGREE_OPTIONS, degreeLevels, degreeMatch } from "@/lib/degree"
 import { BAY_AREA, DEFAULT_FILTERS, EMPTY_FILTERS, START_UNKNOWN, STATE_PREFIX, SORT_PRESETS, useApp, type DeadlineFilter, type JobFilters, type PostedFilter, type SortKey, type SortSpec, type StatusFilter } from "@/lib/state"
 import { CATS, COMPANIES, MONTH_NAMES, TYPES, ageDays, applyBy, canStartIn, catById, coById, daysLeft, fmt, isLive, isBayArea, jobLocations, milesFromHome, parse, store, type Job } from "@/lib/data"
 import type { MyStatus } from "@/lib/backend"
 import { cn } from "@/lib/utils"
 
 /* ---------- filter vocabulary ---------- */
-type ListProp = "company" | "location" | "category" | "type" | "start"
+type ListProp = "company" | "location" | "category" | "type" | "degree" | "start"
 type Tab = "todo" | "saved" | "done"
 
 const PROP_LABEL: Record<ListProp | "deadline" | "posted" | "status", string> = {
-  company: "Company", location: "Location", category: "Category", type: "Company type", start: "Start month", deadline: "Deadline", posted: "Posted", status: "Status",
+  company: "Company", location: "Location", category: "Category", type: "Company type", degree: "Degree", start: "Start month", deadline: "Deadline", posted: "Posted", status: "Status",
 }
 const POSTED_OPTS: [PostedFilter, string][] = [["", "Any time"], ["3", "Past 3 days"], ["7", "Past 7 days"], ["14", "Past 14 days"], ["30", "Past 30 days"]]
 const DEADLINE_OPTS: [DeadlineFilter, string][] = [["", "Any time"], ["week", "Closes within 7 days"], ["14", "Closes within 14 days"], ["30", "Closes within 30 days"], ["rolling", "Rolling only"]]
@@ -166,6 +167,7 @@ export default function JobBoard() {
     })(),
     category: CATS.map((c) => [c.id, c.label] as [string, string]),
     type: TYPES.map((t) => [t, t] as [string, string]),
+    degree: DEGREE_OPTIONS,
     start: [...MONTH_NAMES.map((m, i) => [String(i + 1), m] as [string, string]), [START_UNKNOWN, "Not stated"] as [string, string]],
   }), [jobs])
 
@@ -182,11 +184,13 @@ export default function JobBoard() {
       if (filters.location.length && !jobLocations(j).some((l) => filters.location.some((v) => locMatch(v, l)))) return false
       if (filters.category.length && !filters.category.includes(j.category)) return false
       if (filters.type.length && !filters.type.includes(c.type)) return false
+      if (filters.degree.length && !degreeMatch(filters.degree, degreeLevels(j))) return false
       if (filters.start.length && !filters.start.some((m) => (m === START_UNKNOWN ? !j.startFrom : canStartIn(j, Number(m))))) return false
       if (filters.posted && ageDays(j) > Number(filters.posted)) return false
       const live = isLive(j)
-      // saved and applied roles stay visible after they close, so students can track them
-      const mineToo = tab !== "todo"
+      // saved and applied roles stay visible after they close, so students can track them. Decided per role, not
+      // by the open tab: otherwise closed saved/applied roles dropped out of those tabs' counts on To apply
+      const mineToo = saved.has(j.id) || applied.has(j.id)
       if (filters.status === "live" && !live && !mineToo) return false
       if (filters.status === "expired" && live) return false
       if (filters.deadline) {
@@ -217,7 +221,7 @@ export default function JobBoard() {
       return r * sort.dir || a.title.localeCompare(b.title)
     })
     return out
-  }, [jobs, q, filters, sort, tab, isNew])
+  }, [jobs, q, filters, sort, isNew, saved, applied])
 
   const groups = {
     todo: list.filter((j) => !applied.has(j.id) && !saved.has(j.id)),
