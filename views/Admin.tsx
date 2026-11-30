@@ -20,6 +20,7 @@ import { ReviewQueue } from "@/views/ReviewQueue"
 import { People } from "@/views/People"
 import { Applications } from "@/views/Applications"
 import { Refresh } from "@/views/Refresh"
+import { PickActivityPanel } from "@/views/PickActivity"
 import { reviewFlags, stage } from "@/lib/review"
 import { cn } from "@/lib/utils"
 import { useApp } from "@/lib/state"
@@ -273,6 +274,9 @@ export default function Admin() {
       <Refresh />
 
       <ReviewQueue flash={flash === "admin-review"} onEdit={(sj) => openForm(sj, true)} />
+
+      {/* PREVIEW (demo only): how students responded to highlighted roles, and who */}
+      <PickActivityPanel />
 
       {/* what students sent in, side by side: both wait on staff */}
       <div className="grid gap-4 lg:grid-cols-2">

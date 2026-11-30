@@ -1,6 +1,7 @@
 "use client"
 
 import { Bookmark, Check, ExternalLink, Flag, Info, Star } from "lucide-react"
+import { recordPickEvent } from "@/lib/picks"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -215,7 +216,7 @@ export function JobDialog({
           </Button>
           {job.url && (
             <Button asChild>
-              <a href={job.url} target="_blank" rel="noopener noreferrer">
+              <a href={job.url} target="_blank" rel="noopener noreferrer" onClick={() => recordPickEvent(job, "posting")}>
                 Open posting <ExternalLink className="size-4" />
               </a>
             </Button>
