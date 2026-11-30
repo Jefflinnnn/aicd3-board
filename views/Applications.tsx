@@ -101,13 +101,21 @@ export function Applications({ flash }: { flash?: boolean }) {
     return () => { off = true }
   }, [mode])
 
+  // one box for "who applied to what": every word must appear in the student, the role, its company or location,
+  // so "genentech toxicology" finds that role and "maya genentech" finds Maya's Genentech applications
   const rows = useMemo(() => {
-    const term = q.trim().toLowerCase()
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const hit = (text: string) => words.every((w) => text.includes(w))
     return (students || [])
-      .filter((s) => !term || [s.name || "", s.email].join(" ").toLowerCase().includes(term))
-      .map((s) => ({ ...s, applications: show === "closed" ? s.applications.filter((a) => a.state !== "open") : s.applications }))
+      .map((s) => {
+        const who = [s.name || "", s.email].join(" ").toLowerCase()
+        const apps = show === "closed" ? s.applications.filter((a) => a.state !== "open") : s.applications
+        if (!words.length || hit(who)) return { ...s, applications: apps }
+        return { ...s, applications: apps.filter((a) => hit([who, a.title, coById(a.company).name, a.location].join(" ").toLowerCase())) }
+      })
       .filter((s) => s.applications.length > 0)
   }, [students, q, show])
+  const matched = rows.reduce((n, s) => n + s.applications.length, 0)
 
   if (mode !== "cloud") return null
 
@@ -120,12 +128,14 @@ export function Applications({ flash }: { flash?: boolean }) {
       flush
       className={cn("transition-shadow duration-500", flash && "ring-2 ring-primary")}
       title="Student applications"
-      sub={students === null ? "Roles students marked as applied on the job board." : `${total} application${total === 1 ? "" : "s"} from ${students.length} student${students.length === 1 ? "" : "s"}, kept after a role closes.`}
+      sub={students === null ? "Roles students marked as applied on the job board."
+        : q.trim() ? `${matched} of ${total} application${total === 1 ? "" : "s"} match “${q.trim()}”, from ${rows.length} student${rows.length === 1 ? "" : "s"}.`
+        : `${total} application${total === 1 ? "" : "s"} from ${students.length} student${students.length === 1 ? "" : "s"}, kept after a role closes.`}
       right={
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input type="search" aria-label="Filter by student name or email" placeholder="Find a student" value={q} onChange={(e) => setQ(e.target.value)} className="h-9 w-48 pl-8" />
+            <Input type="search" aria-label="Search by student, role or company" placeholder="Student, role or company" value={q} onChange={(e) => setQ(e.target.value)} className="h-9 w-56 pl-8" />
           </div>
           <Segmented label="Show" value={show} onChange={setShow} items={[["all", `All (${total})`], ["closed", `Closed (${closed})`]]} />
           <Button
@@ -201,7 +211,7 @@ export function Applications({ flash }: { flash?: boolean }) {
         </ul>
       ) : (
         <p className="border-t px-5 py-8 text-center text-sm text-muted-foreground">
-          {total === 0 ? "No student has marked a role as applied yet." : "Nothing matches."}
+          {total === 0 ? "No student has marked a role as applied yet." : `No application matches “${q.trim()}”${show === "closed" ? " among closed roles" : ""}. Try a student, a role title or a company.`}
         </p>
       )}
     </Panel>
