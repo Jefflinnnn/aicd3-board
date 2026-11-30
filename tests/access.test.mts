@@ -839,6 +839,14 @@ describe("job data refresh", () => {
       const check = (await R.getRefreshStatus()).requestCheck
       assert.equal(check?.host, "AICD3-PC6script")
       assert.ok(check && Date.now() - check.at < 60_000)
+      // routine checks don't write: the PC's note is refreshed every 6 hours, so its checks every 5 minutes
+      // can be answered from the cache without waking the database
+      const noted = (await prisma.siteMeta.findUnique({ where: { id: 1 } }))?.requestCheckAt?.getTime()
+      await new Promise((r) => setTimeout(r, 20))
+      await requestRoute.GET(new Request("http://localhost/api/ingest/request", {
+        headers: { authorization: "Bearer " + process.env.SCRAPER_INGEST_TOKEN, "x-aicd3-host": "AICD3-PC6script" },
+      }))
+      assert.equal((await prisma.siteMeta.findUnique({ where: { id: 1 } }))?.requestCheckAt?.getTime(), noted)
       assert.equal((await requestRoute.GET(new Request("http://localhost/api/ingest/request"))).status, 401)
       assert.equal((await R.stopRefresh()).stopped, true)   // Cancel request
       assert.equal((await R.getRefreshStatus()).requested, null)
