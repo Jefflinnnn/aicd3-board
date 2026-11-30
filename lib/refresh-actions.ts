@@ -5,6 +5,7 @@
  * automatic refresh on or off. Staff only; every change is in the audit log.
  */
 import { z } from "zod"
+import { requestChanged } from "@/lib/server/refresh-request"
 import { db } from "@/lib/server/db"
 import { audit, requireStaff } from "@/lib/server/access"
 import { cancelRefresh, classifierInfo, d3Server, schemaProblem, nextScheduled, runnerProblem, startRefresh, sweepDeadRuns } from "@/lib/server/refresh"
@@ -94,6 +95,7 @@ export async function refreshNow(): Promise<{ started: boolean; queued?: boolean
     if (!meta?.refreshRequestedAt) {
       const data = { refreshRequestedAt: new Date(), refreshRequestedBy: v.id }
       await db().siteMeta.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data })
+      requestChanged()   // the PC's next check sees it (its checks are answered from a cache)
       await audit(v.id, "refresh.request", null)
     }
     return { started: false, queued: true }
@@ -121,7 +123,10 @@ export async function stopRefresh(): Promise<{ stopped: boolean }> {
   const v = await requireStaff()
   // a request the GPU PC hasn't picked up yet is simply withdrawn
   const withdrawn = await db().siteMeta.updateMany({ where: { id: 1, refreshRequestedAt: { not: null } }, data: { refreshRequestedAt: null, refreshRequestedBy: null } })
-  if (withdrawn.count) await audit(v.id, "refresh.request-withdrawn", null)
+  if (withdrawn.count) {
+    requestChanged()
+    await audit(v.id, "refresh.request-withdrawn", null)
+  }
   const stopped = (await cancelRefresh()) || withdrawn.count > 0
   if (stopped) await audit(v.id, "refresh.stop", null)
   return { stopped }

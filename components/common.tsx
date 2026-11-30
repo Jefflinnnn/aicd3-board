@@ -1,5 +1,6 @@
 "use client"
 
+import { degreeLabel, degreeLevels } from "@/lib/degree"
 import { Bookmark, Check, ExternalLink, Flag, Info, Star } from "lucide-react"
 import { recordPickEvent } from "@/lib/picks"
 import { Button } from "@/components/ui/button"
@@ -141,6 +142,7 @@ export function JobDialog({
     ["Can start", startLabel(job) || "Not stated"],
     ["Work mode", job.mode],
     ["Pay", job.pay || "None listed"],
+    ["Open to", degreeLabel(degreeLevels(job)) || "Not stated"],
     ...(job.reqId ? ([["Job ID", <span key="rid" className="font-mono text-[0.92em]">{job.reqId}</span>]] as [string, React.ReactNode][]) : []),
   ]
   return (
