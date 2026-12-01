@@ -22,6 +22,8 @@ Platforms covered (verified October 2026 unless marked otherwise in COMPANIES):
   * USAJOBS Search API       - U.S. Food and Drug Administration (needs a free API key: USAJOBS_API_KEY and
                               USAJOBS_EMAIL in .env.local; https://developer.usajobs.gov/apirequest/)
   * AbbVie job search        - careers.abbvie.com (its vacancy sitemap with --respect-robots)
+  * Second source after Workday: careers.gene.com for Genentech; roles it lists that Workday doesn't go to
+    staff review with a note (they may not accept applications)
   * Backups when Workday is down: careers.gene.com (Phenom) for Genentech,
     careers.amgen.com (Radancy) for Amgen
 
@@ -112,9 +114,13 @@ COMPANIES: dict[str, dict] = {
                                "alt_hosts": ["wd5"]},
     "Regeneron":            {"id": "regeneron", "platform": "workday", "boards": [("regeneron", "wd1", "Careers")]},
     "Genentech":            {"id": "genentech", "platform": "workday", "boards": [("roche", "wd3", "ROG-A2O-GENE")],
-                             # careers.gene.com (Phenom) lists the same jobs; used when Workday fails
+                             # careers.gene.com (Phenom) lists the same jobs: used when Workday fails, and also read
+                             # after a good Workday run for roles it still shows that Workday doesn't ("also")
                              "fallback": {"platform": "phenom", "base": "https://careers.gene.com", "path": "/us/en",
-                                          "terms": ["intern", "internship", "co-op"]}},
+                                          "terms": ["intern", "internship", "co-op"]},
+                             "also": {"platform": "phenom", "base": "https://careers.gene.com", "path": "/us/en",
+                                      "terms": ["intern", "internship", "co-op"], "label": "careers.gene.com",
+                                      "where": "Genentech's Workday"}},
     "Amgen":                {"id": "amgen", "platform": "workday", "boards": [("amgen", "wd1", "Careers")],
                              # careers.amgen.com (Radancy/TalentBrew) lists the same jobs; used when Workday fails
                              "fallback": {"platform": "radancy", "base": "https://careers.amgen.com", "path": "/en/search-jobs",
@@ -1778,6 +1784,47 @@ def scrape_radancy(client: PoliteClient, company: str, cfg: dict, details: bool,
     return list(out.values())
 
 
+JOB_ID_RE = re.compile(r"\d{6}-\d{4,7}")
+
+
+def job_id(p: Posting) -> str:
+    """The company's job number (Genentech: "202611-129909"), wherever it shows: the req id, else the link.
+    Workday's repost suffix ("-1") is dropped, so both sites name a role the same way."""
+    m = JOB_ID_RE.search(p.req_id or "") or JOB_ID_RE.search(p.url or "")
+    return m.group(0) if m else ""
+
+
+ONLY_ON_KEY = "only_on"
+
+
+def only_on_also(client: PoliteClient, company: str, cfg: dict, details: bool, found: list[Posting],
+                 us_only: bool) -> list[Posting]:
+    """Roles a company's second site ("also") lists that its main one doesn't. Applications go through the main
+    site, so these may not accept them: each is marked, and the pipeline sends it to staff review with a note
+    instead of publishing it. A failure here never spoils the main run."""
+    also = {**cfg["also"], "id": cfg.get("id")}
+    try:
+        extra = SCRAPERS[also["platform"]](client, company, also, details)
+    except Exception as e:  # noqa: BLE001 - the main site's postings already stand
+        log.warning("   %s: couldn't read %s too (%s)", company, also.get("label", also["platform"]), e)
+        return []
+    if us_only:
+        extra = [p for p in extra if is_us(p)]
+    have = {job_id(p) for p in found} - {""}
+    have_titles = {clean(p.title).lower() for p in found}
+    out = []
+    for p in extra:
+        jid = job_id(p)
+        if (jid and jid in have) or (not jid and clean(p.title).lower() in have_titles):
+            continue
+        p.extra = {**(p.extra or {}), ONLY_ON_KEY: f"Listed on {also.get('label')} but not on {also.get('where')}, "
+                   "where applications go, so it may not accept applications. Check the Apply link before approving."}
+        out.append(p)
+    if out:
+        log.info("   %s: %d more only on %s", company, len(out), also.get("label"))
+    return out
+
+
 SCRAPERS = {
     "abbvie_search": scrape_abbvie_search,
     "phenom": scrape_phenom,
@@ -1874,6 +1921,8 @@ def run(companies: list[str], details: bool, us_only: bool, client: PoliteClient
                     if cfg.get("require"):   # a company outside pharma: only postings on topic
                         req = re.compile(cfg["require"], re.I)
                         found = [p for p in found if req.search(f"{p.title}\n{p.description}")]
+                    if cfg.get("also") and not via:
+                        found += only_on_also(c, name, cfg, details, found, us_only)
                     status[name] = f"ok ({len(found)}){via}"
                     log.info("   %s: %d internship postings%s", name, len(found), via)
                     tell(name, "done", len(found), via.strip())

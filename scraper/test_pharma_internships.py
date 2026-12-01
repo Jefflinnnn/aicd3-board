@@ -2,6 +2,7 @@
 import re
 import json
 import unittest
+from unittest import mock
 
 import requests
 
@@ -1050,3 +1051,24 @@ class NovemberCompanies(unittest.TestCase):
         self.assertTrue(pi.usajobs_intern("Biologist", ["student", "public"]))
         self.assertFalse(pi.usajobs_intern("Director, Office of Mission IT", ["public"]))
         self.assertEqual(pi.COMPANIES["Exelixis"]["boards"][0][:3], ("exelixis", "wd1", "Exel"))
+
+
+class AlsoSource(unittest.TestCase):
+    """Genentech: careers.gene.com read after Workday, keeping only roles Workday doesn't list."""
+    def test_only_roles_missing_from_workday_are_kept_and_marked(self):
+        wd = [pi.Posting(company="Genentech", title="2027 Summer Intern - AI for Drug Discovery (AIDD)", req_id="202611-129550-1",
+                         url="https://roche.wd3.myworkdayjobs.com/ROG-A2O-GENE/job/New-York/X_202611-129550-1")]
+        site = [pi.Posting(company="Genentech", title="2027 Summer Intern - AI for Drug Discovery (AIDD)", req_id="202611-129550",
+                           url="https://careers.gene.com/us/en/job/202611-129550/x", extra={"country": "United States of America"}),
+                pi.Posting(company="Genentech", title="2027 Summer Intern - AI for Drug Discovery", req_id="202611-129909",
+                           url="https://careers.gene.com/us/en/job/202611-129909/x", extra={"country": "United States of America"})]
+        with mock.patch.dict(pi.SCRAPERS, {"phenom": lambda *a, **k: list(site)}):
+            extra = pi.only_on_also(None, "Genentech", pi.COMPANIES["Genentech"], False, wd, True)
+        self.assertEqual([p.req_id for p in extra], ["202611-129909"])
+        self.assertIn("not on Genentech's Workday", extra[0].extra[pi.ONLY_ON_KEY])
+
+    def test_a_failure_on_the_second_site_keeps_the_main_run(self):
+        def boom(*a, **k):
+            raise RuntimeError("site down")
+        with mock.patch.dict(pi.SCRAPERS, {"phenom": boom}):
+            self.assertEqual(pi.only_on_also(None, "Genentech", pi.COMPANIES["Genentech"], False, [], True), [])

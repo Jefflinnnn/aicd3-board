@@ -557,6 +557,26 @@ describe("rejected postings stay rejected", () => {
   })
 })
 
+describe("roles only the careers site still lists", () => {
+  const post = (body: unknown) => ingest(new Request("http://localhost/api/ingest?reviewAll=0&closeMissing=1", { method: "POST", body: JSON.stringify(body), headers: { authorization: "Bearer " + process.env.SCRAPER_INGEST_TOKEN } }))
+  const rec = (extra: Record<string, unknown> = {}) => ({
+    company: "genentech", title: "2027 Summer Intern - AI for Drug Discovery", category: "discovery", first_seen: "2026-11-23",
+    locations: ["South San Francisco, CA"], url: "https://careers.gene.com/us/en/job/202611-129909/x", req_id: "202611-129909",
+    description: "z".repeat(120), responsibilities: ["Build agent benchmarks"], qualifications: ["PhD student"], ...extra,
+  })
+  before(wipe)
+
+  it("a live role marked hold leaves the board for the review queue, with the note", async () => {
+    await post({ postings: [rec()] })
+    assert.equal(await prisma.posting.count({ where: { state: "live" } }), 1)
+    const out = await (await post({ postings: [rec({ hold: "yes", review_reason: "Listed on careers.gene.com but not on Genentech's Workday" })] })).json()
+    assert.deepEqual([out.staged, out.closed, out.updated], [1, 0, 0])
+    const row = await prisma.posting.findFirst()
+    assert.equal(row?.state, "review")
+    assert.deepEqual((row?.review as { flags: string[] }).flags, ["Listed on careers.gene.com but not on Genentech's Workday"])
+  })
+})
+
 describe("private full-time roles", () => {
   const owner = user("u-owner", "owner@ucsf.edu")
   const token = () => process.env.SCRAPER_INGEST_TOKEN!

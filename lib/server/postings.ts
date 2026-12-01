@@ -178,7 +178,7 @@ export async function runImport(text: string, opts: { closeMissing: boolean; rev
     ? planImport(text, live, opts.closeMissing, [], false, true)
     : planImport(text, live, opts.closeMissing, staged, opts.reviewAll)
   const summary: ImportSummary = {
-    added: plan.add.length, updated: plan.update.length, closed: plan.close.length, staged: plan.stage.length,
+    added: plan.add.length, updated: plan.update.length, closed: plan.close.length, staged: plan.stage.length + plan.hold.length,
     restaged: plan.restage.length, rejected: plan.rejected, unchanged: plan.unchanged,
     errors: plan.errors.slice(0, 100), companies: plan.companies, dropped: plan.dropStale.length, unlisted: plan.unlist.length,
   }
@@ -189,6 +189,8 @@ export async function runImport(text: string, opts: { closeMissing: boolean; rev
     if (plan.dropStale.length)
       await tx.posting.deleteMany({ where: { id: { in: plan.dropStale.map((s) => s.id) }, state: "review" } })
     await upsertStaged(tx, [...plan.stage, ...plan.restage, ...plan.remember])
+    // held: live postings the scraper says to check (moved from the board into the queue)
+    if (plan.hold.length) await upsertStaged(tx, plan.hold, ["live"])
     await upsertLive(tx, [...plan.add, ...plan.update, ...plan.close])
     // the board's "last updated" is about internships; a run of private full-time roles leaves it alone
     if (kind === "internship")
