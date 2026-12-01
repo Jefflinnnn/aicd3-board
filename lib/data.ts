@@ -213,6 +213,8 @@ export const COMPANIES: Company[] = [
   { id: "exelixis", name: "Exelixis", type: "Mid-size biotech", hq: "Alameda, CA", site: "https://www.exelixis.com", focus: [0.45, 0.45, 0.1], w: 0 },
   { id: "bighat", name: "BigHat Biosciences", type: "Startup", hq: "San Mateo, CA", site: "https://www.bighatbio.com", focus: [0.55, 0.1, 0.35], w: 0 },
   { id: "fda", name: "U.S. Food and Drug Administration", type: "Institute", hq: "Silver Spring, MD", site: "https://www.fda.gov", focus: [0.15, 0.7, 0.15], w: 0 },
+  { id: "roche", name: "Roche", type: "Large pharma", hq: "Basel, Switzerland", site: "https://www.roche.com", focus: [0.3, 0.5, 0.2], w: 0 },
+  { id: "scaleai", name: "Scale AI", type: "Tech", hq: "San Francisco, CA", site: "https://scale.com", focus: [0.1, 0.05, 0.85], w: 0 },
   // tracked, but no careers site the scraper can read: postings come in by hand or by import
   // (EvolutionaryScale's job board wasn't findable; Teva's job search is disallowed by robots.txt)
   { id: "evolutionaryscale", name: "EvolutionaryScale", type: "Startup", hq: "San Francisco, CA", site: "https://www.evolutionaryscale.ai", focus: [0.35, 0, 0.65], w: 0 },
@@ -423,7 +425,7 @@ Object.assign(COORDS, {
   "Saint Joseph, MO": [39.77, -94.85], "Zebulon, NC": [35.82, -78.31], "West Greenwich, RI": [41.63, -71.66],
   "Mettawa, IL": [42.24, -87.92], "Upper Merion, PA": [40.08, -75.38], "Upper Providence, PA": [40.16, -75.48],
   "New York City, NY": [40.71, -74.01], "Irvine, CA": [33.68, -117.83],
-  "Santa Clara, CA": [37.35, -121.96],
+  "Santa Clara, CA": [37.35, -121.96], "Pleasanton, CA": [37.66, -121.87], "Tucson, AZ": [32.22, -110.97],
 })
 /** Bay Area cities by name, for sites without coordinates (the nine counties plus Santa Cruz). */
 const BAY_AREA_CITIES = new RegExp(

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-pharma_internships.py - collect internship / co-op postings from 65 pharma, biotech and AI drug
+pharma_internships.py - collect internship / co-op postings from 67 pharma, biotech and AI drug
 discovery career sites using the public JSON feeds and pages that power those sites.
 
 Platforms covered (verified October 2026 unless marked otherwise in COMPANIES):
@@ -11,13 +11,13 @@ Platforms covered (verified October 2026 unless marked otherwise in COMPANIES):
                               Catalent, IQVIA, Labcorp, Abbott, Zoetis, BeiGene, Exelixis
   * Greenhouse Job Board API - Revolution Medicines, Recursion, Generate:Biomedicines, Nurix,
                               Septerna, Maze, BridgeBio, Biohub, Calico, Altos Labs, Profluent,
-                              Noetik, Atomic AI, Freenome, Lila Sciences, Ginkgo Bioworks
+                              Noetik, Atomic AI, Freenome, Lila Sciences, Ginkgo Bioworks, Scale AI
   * Ashby posting API        - insitro, Genesis Molecular AI, Chai Discovery
   * Lever postings API       - Arsenal Bioscience, Tahoe Therapeutics, GRAIL
   * Eightfold job search API - Bayer
   * SAP SuccessFactors CSB   - Boehringer Ingelheim, Novo Nordisk, Astellas, Daiichi Sankyo
                               (server-rendered search pages)
-  * Phenom career sites      - Merck KGaA (EMD Serono), UCB, Genmab
+  * Phenom career sites      - Merck KGaA (EMD Serono), UCB, Genmab, Roche
   * Pinpoint postings feed   - BigHat Biosciences
   * USAJOBS Search API       - U.S. Food and Drug Administration (needs a free API key: USAJOBS_API_KEY and
                               USAJOBS_EMAIL in .env.local; https://developer.usajobs.gov/apirequest/)
@@ -225,6 +225,13 @@ COMPANIES: dict[str, dict] = {
     "BigHat Biosciences":   {"id": "bighat", "platform": "pinpoint", "sub": "bighatbiosciences"},
     # USAJOBS (agency subelement HE36 = FDA). Pathways student jobs are titled "Student Trainee (...)"
     "U.S. Food and Drug Administration": {"id": "fda", "platform": "usajobs", "org": "HE36"},
+
+    # Added December 2026
+    # careers.roche.com (Phenom): Roche's own sites (diagnostics, sequencing, pathology: Santa Clara, Pleasanton,
+    # Tucson, Indianapolis). Genentech's roles aren't on it; they come from Genentech's own entry above.
+    "Roche":                {"id": "roche", "platform": "phenom", "base": "https://careers.roche.com", "path": "/global/en",
+                             "terms": ["intern", "internship", "co-op"]},
+    "Scale AI":             {"id": "scaleai", "platform": "greenhouse", "token": "scaleai"},
 }
 
 # Titles that count as internships. Letter boundaries keep out "International"/"Internal"

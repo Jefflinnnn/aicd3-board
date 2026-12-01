@@ -16,9 +16,9 @@ import type { RefreshRun, RunProgress } from "@/lib/types"
 type Co = RunProgress["companies"][number]
 
 const GROUPS: { id: string; label: string; dot: string; names: string[] }[] = [
-  { id: "pharma", label: "Big pharma", dot: "var(--c1)", names: ["Pfizer", "Merck", "AbbVie", "AstraZeneca", "Bristol Myers Squibb", "Sanofi", "GSK", "Boehringer Ingelheim", "Novartis", "Takeda", "Eli Lilly", "Johnson & Johnson", "Novo Nordisk", "Bayer", "Astellas", "Daiichi Sankyo", "Merck KGaA", "Eisai", "UCB", "CSL", "Viatris", "Thermo Fisher Scientific", "Lonza", "Catalent", "IQVIA", "Labcorp", "Abbott", "Zoetis"] },
+  { id: "pharma", label: "Big pharma", dot: "var(--c1)", names: ["Pfizer", "Merck", "AbbVie", "AstraZeneca", "Bristol Myers Squibb", "Sanofi", "GSK", "Boehringer Ingelheim", "Novartis", "Takeda", "Eli Lilly", "Johnson & Johnson", "Novo Nordisk", "Bayer", "Astellas", "Daiichi Sankyo", "Merck KGaA", "Eisai", "UCB", "CSL", "Viatris", "Thermo Fisher Scientific", "Lonza", "Catalent", "IQVIA", "Labcorp", "Abbott", "Zoetis", "Roche"] },
   { id: "biotech", label: "Biotech", dot: "var(--c2)", names: ["Amgen", "Gilead Sciences", "Genentech", "Regeneron", "Vertex Pharmaceuticals", "Biogen", "Revolution Medicines", "Moderna", "Denali Therapeutics", "Cytokinetics", "Nurix Therapeutics", "Septerna", "Maze Therapeutics", "Arsenal Bioscience", "BridgeBio", "BeiGene", "Genmab", "Exelixis"] },
-  { id: "ai", label: "AI & tech", dot: "var(--c3)", names: ["Recursion", "Generate:Biomedicines", "insitro", "Genesis Molecular AI", "Chai Discovery", "Profluent", "Noetik", "Tahoe Therapeutics", "Atomic AI", "Chan Zuckerberg Biohub", "Calico Life Sciences", "Altos Labs", "U.S. Food and Drug Administration", "GRAIL", "Freenome", "NVIDIA", "Lila Sciences", "Ginkgo Bioworks", "BigHat Biosciences"] },
+  { id: "ai", label: "AI & tech", dot: "var(--c3)", names: ["Recursion", "Generate:Biomedicines", "insitro", "Genesis Molecular AI", "Chai Discovery", "Profluent", "Noetik", "Tahoe Therapeutics", "Atomic AI", "Chan Zuckerberg Biohub", "Calico Life Sciences", "Altos Labs", "U.S. Food and Drug Administration", "GRAIL", "Freenome", "NVIDIA", "Lila Sciences", "Ginkgo Bioworks", "BigHat Biosciences", "Scale AI"] },
 ]
 
 const groupOf = (name: string) => GROUPS.find((g) => g.names.includes(name))
