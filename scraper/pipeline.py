@@ -163,6 +163,12 @@ def build_records(postings: list[pi.Posting], clf: Classifier, on_progress=None,
             continue
         if v.decision == "review":
             rec["review_reason"] = v.review_reason()
+        only_on = (p.extra or {}).get(pi.ONLY_ON_KEY) if isinstance(p.extra, dict) else None
+        if only_on:
+            # on the company's careers site but not where applications go: staff check it first, and if it's
+            # already on the board it moves back to the review queue ("hold")
+            rec["review_reason"] = " | ".join(x for x in (only_on, rec.get("review_reason")) if x)
+            rec["hold"] = "yes"
         records.append(rec)
     return records, report
 

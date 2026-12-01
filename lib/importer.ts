@@ -30,6 +30,10 @@ export interface ImportPlan {
   dropStale: StagedJob[]
   /** published postings the scraper now marks as not a fit (fit: "no"): moved to the bin, not closed */
   unlist: Job[]
+  /** published postings whose row says hold ("hold": "yes", with a review_reason): moved off the board into the
+   *  review queue with that note, e.g. a role only the company's careers site still lists. Applied by the server
+   *  import (POST /api/ingest); a new posting with a review_reason is simply staged as usual. */
+  hold: StagedJob[]
   errors: ImportRowError[]
   companies: string[]
 }
@@ -199,6 +203,7 @@ export function planImport(text: string, existing: Job[], closeMissing: boolean,
   const incoming: Job[] = []
   const catMiss = new Set<number>()
   const unfit = new Set<number>() // rows marked fit: "no" by the scraper's classifier
+  const holdRows = new Set<number>() // rows marked hold: "yes" (a live match goes back to the review queue)
   const asked = new Map<number, string[]>() // rows the scraper itself sends for review (e.g. unsure it's computational)
   recs.forEach((r, i) => {
     const row = i + 1
@@ -257,6 +262,7 @@ export function planImport(text: string, existing: Job[], closeMissing: boolean,
       })
     }
     if (/^(no|false|0)$/i.test(str(pick(r, "fit")))) unfit.add(incoming.length - 1)
+    if (/^(yes|true|1)$/i.test(str(pick(r, "hold")))) holdRows.add(incoming.length - 1)
   })
 
   const live = matcher(existing)
@@ -282,6 +288,7 @@ export function planImport(text: string, existing: Job[], closeMissing: boolean,
   let rejected = 0
   let unchanged = 0
   const unlist: Job[] = []
+  const hold: StagedJob[] = []
   const seenKeys = new Set<string>()
   incoming.forEach((n, i) => {
     const k = live.primary(n)
@@ -299,6 +306,12 @@ export function planImport(text: string, existing: Job[], closeMissing: boolean,
     if (old) {
       if (matched.has(old.id)) return errors.push({ row: i + 1, reason: "Matches the same posting as an earlier row in this import." })
       matched.add(old.id)
+      if (!job && holdRows.has(i)) {
+        // still listed, but somewhere students may not be able to apply: off the board until staff look
+        const merged: Job = { ...old, ...n, id: old.id, posted: old.posted, addedAt: old.addedAt, sample: false }
+        hold.push(toStage(merged, asked.get(i) || ["Held for a check by the scraper"], "import"))
+        return
+      }
     }
     const held = !job && !old && held_.find(n)
     if (held) heldSeen.add(held.id)
@@ -332,5 +345,5 @@ export function planImport(text: string, existing: Job[], closeMissing: boolean,
   const dropStale = closeMissing && !job
     ? staged.filter((s) => s.review.source === "import" && s.review.status === "pending" && companies.includes(s.company) && !heldSeen.has(s.id))
     : []
-  return { add, update, unchanged, close, stage, restage, rejected, remember: [...remember.values()], errors, companies, dropStale, unlist }
+  return { add, update, unchanged, close, stage, restage, rejected, remember: [...remember.values()], errors, companies, dropStale, unlist, hold }
 }

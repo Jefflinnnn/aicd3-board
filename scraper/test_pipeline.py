@@ -280,6 +280,14 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(recs[0]["locations"], ["Foster City, CA"])
         self.assertEqual(recs[0]["company"], "gilead")
 
+    def test_only_on_careers_site_goes_to_review_and_holds(self):
+        p = self.postings()[0]
+        p.extra = {**p.extra, pi.ONLY_ON_KEY: "Listed on careers.gene.com but not on Genentech's Workday"}
+        recs, report = pipeline.build_records([p], c.Classifier("rules", cache_path=None))
+        self.assertEqual(report[0]["decision"], "publish")          # a fit, but...
+        self.assertEqual(recs[0]["hold"], "yes")                    # ...staff check it first
+        self.assertIn("not on Genentech's Workday", recs[0]["review_reason"])
+
     def test_undergrad_only_left_out(self):
         mk = lambda t, d: pi.Posting(company="Gilead Sciences", title=t, url="https://x/" + t.replace(" ", "_"), description=d)
         ps = [mk("Co-op - Machine Learning, Drug Discovery", "Build ML models for target discovery. Open to undergraduates."),

@@ -65,6 +65,20 @@ describe("start window", () => {
     assert.equal(dropped.update.length, 1)
     assert.equal(dropped.update[0].startFrom, undefined)
   })
+  it("a row marked hold moves a live posting into the review queue with its note; a new one is just staged", () => {
+    const existing = { ...job({ category: "discovery", posted: iso(TODAY) }), id: "j1" }
+    const row = { title: existing.title, company: "gilead", locations: ["Foster City, CA"], category: "discovery", deadline: "",
+      first_seen: iso(TODAY), url: existing.url, req_id: "R0055519", description: "", responsibilities: [], qualifications: [],
+      review_reason: "Listed on the careers site but not on Workday", hold: "yes" }
+    const plan = planImport(JSON.stringify({ postings: [row] }), [existing], true)
+    assert.equal(plan.hold.length, 1)
+    assert.equal(plan.hold[0].id, "j1")
+    assert.deepEqual(plan.hold[0].review.flags, ["Listed on the careers site but not on Workday"])
+    assert.equal(plan.update.length + plan.close.length, 0)   // neither left live nor closed
+    const fresh = planImport(JSON.stringify({ postings: [{ ...row, req_id: "R999", url: "https://example.com/new", title: "New role" }] }), [], false)
+    assert.equal(fresh.stage.length, 1)
+    assert.equal(fresh.hold.length, 0)
+  })
   it("a category fixed by the scraper updates the posting", () => {
     const existing = { ...job({ category: "tech", posted: iso(TODAY) }), id: "j1" }
     const row = { title: existing.title, company: "gilead", locations: ["Foster City, CA"], category: "discovery", deadline: "",
