@@ -1072,3 +1072,12 @@ class AlsoSource(unittest.TestCase):
             raise RuntimeError("site down")
         with mock.patch.dict(pi.SCRAPERS, {"phenom": boom}):
             self.assertEqual(pi.only_on_also(None, "Genentech", pi.COMPANIES["Genentech"], False, [], True), [])
+
+
+class DecemberCompanies(unittest.TestCase):
+    def test_config(self):
+        self.assertEqual((pi.COMPANIES["Roche"]["platform"], pi.COMPANIES["Roche"]["base"], pi.COMPANIES["Roche"]["path"]),
+                         ("phenom", "https://careers.roche.com", "/global/en"))
+        self.assertEqual((pi.COMPANIES["Scale AI"]["platform"], pi.COMPANIES["Scale AI"]["token"]), ("greenhouse", "scaleai"))
+        self.assertTrue(pi.is_internship("Machine Learning Research Intern (Summer 2027)"))
+        self.assertFalse(pi.is_internship("US Policy and International Engagement Lead"))
