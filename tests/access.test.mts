@@ -596,7 +596,8 @@ describe("private full-time roles", () => {
     await prisma.profile.create({ data: { id: admin.id, email: admin.email, emailVerified: true, role: "admin", status: "active" } })
     await prisma.profile.create({ data: { id: alice.id, email: alice.email, emailVerified: true, role: "student", status: "active" } })
     as(staff)
-    await A.saveJobs([job("intern1", { company: "gilead", url: "https://gilead.example/intern1" })])
+    // a deadline well ahead: an internship run only closes roles whose deadline hasn't passed
+    await A.saveJobs([job("intern1", { company: "gilead", url: "https://gilead.example/intern1", deadline: "2099-06-01" })])
   })
 
   it("an import of roles goes straight to the private tab, never to the review queue, and leaves internships alone", async () => {
