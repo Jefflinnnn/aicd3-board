@@ -133,13 +133,32 @@ export function applicationRows(students: StudentApplications[], view: View = "s
  * Copies a table two ways at once: tab-separated text (pastes into Sheets or Excel as columns) and an HTML table
  * (pastes into an email or a doc as a table). Falls back to the text alone where the browser can't do both.
  */
+const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+
 async function copyTable([head, ...rows]: string[][]): Promise<void> {
   const clean = (v: string) => v.replace(/[\t\r\n]+/g, " ").trim()
   const text = [head, ...rows].map((r) => r.map(clean).join("\t")).join("\n")
-  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
   const html = `<table><thead><tr>${head.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows
     .map((r) => `<tr>${r.map((v, i) => `<td>${i === r.length - 1 && v ? `<a href="${esc(v)}">${esc(v)}</a>` : esc(v)}</td>`).join("")}</tr>`)
     .join("")}</tbody></table>`
+  await copyBoth(text, html)
+}
+
+/**
+ * One role's applicants as a list: a heading line (role, company, where it stands) and one student per line.
+ * Plain text pastes anywhere; the HTML version pastes into an email or a doc as a bulleted list.
+ */
+export function roleList(company: string, { role: a, applicants }: RoleGroup): { text: string; html: string } {
+  const st = standing(a)
+  const head = `${a.title}, ${company} (${[st.pill, st.when].filter(Boolean).join(", ")})`
+  const line = (s: StudentApplications, appliedAt: number) => `${s.name ? `${s.name} (${s.email})` : s.email}, applied ${day(appliedAt)}`
+  const text = [head, ...applicants.map(({ student, appliedAt }) => `- ${line(student, appliedAt)}`)].join("\n")
+  const html = `<p><strong>${esc(a.title)}</strong>, ${esc(company)} (${esc([st.pill, st.when].filter(Boolean).join(", "))})</p><ul>${applicants
+    .map(({ student, appliedAt }) => `<li>${esc(line(student, appliedAt))}</li>`).join("")}</ul>`
+  return { text, html }
+}
+
+async function copyBoth(text: string, html: string): Promise<void> {
   if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
     try {
       await navigator.clipboard.write([new ClipboardItem({
@@ -270,6 +289,21 @@ export function Applications({ flash }: { flash?: boolean }) {
                             {a.location && <p className="truncate text-xs text-muted-foreground">{a.location}</p>}
                           </div>
                           <span className="pt-0.5 text-xs tabular-nums text-muted-foreground">{plural(applicants.length, "student")}</span>
+                          <button
+                            type="button"
+                            className="pt-0.5 text-muted-foreground hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
+                            title="Copy these students as a list"
+                            aria-label={`Copy the students who applied to ${a.title} at ${company} as a list`}
+                            onClick={() => {
+                              const { text, html } = roleList(company, { role: a, applicants })
+                              copyBoth(text, html).then(
+                                () => toast(`Copied ${plural(applicants.length, "student")}`, { description: a.title }),
+                                () => toast("Couldn't copy.", { description: "Your browser blocked the clipboard; try again from this tab." }),
+                              )
+                            }}
+                          >
+                            <Copy className="size-3.5" />
+                          </button>
                           {a.url && (
                             <a href={a.url} target="_blank" rel="noopener noreferrer" className="pt-0.5 text-muted-foreground hover:text-foreground" aria-label={`Open ${a.title} at ${company} (new tab)`}>
                               <ExternalLink className="size-3.5" />
