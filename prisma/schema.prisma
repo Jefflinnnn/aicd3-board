@@ -116,6 +116,9 @@ model Posting {
   resp      String[]
   quals     String[]
   closed    Boolean      @default(false)
+  /// when it was taken down (closed set); kept in step with `closed` by a database trigger
+  /// (migration 20261202200000_posting_closed_at), so no code needs to set it
+  closedAt  DateTime?
   sample    Boolean      @default(false)
   addedAt   DateTime?
   /// ReviewInfo while in review/rejected { flags, source, at, status, decidedAt? }
