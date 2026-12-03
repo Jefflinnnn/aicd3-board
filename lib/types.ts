@@ -72,7 +72,14 @@ export interface AppliedRole {
   deadline: string
   appliedAt: number
   state: AppliedPostingState
+  /** open: the last day to apply now (YYYY-MM-DD), "" for rolling */
+  applyBy?: string
+  /** not open: when it closed (YYYY-MM-DD, "" when unknown) and how */
+  closed?: { on: string; how: ClosedHow }
 }
+/** deadline passed · rolling posting aged out · taken down (gone from the company's site, or by staff) ·
+ *  moved to the bin · pulled back into the review queue · deleted for good (no date kept) */
+export type ClosedHow = "deadline" | "rolling" | "taken-down" | "binned" | "review" | "deleted"
 export interface StudentApplications { id: string; name: string | null; email: string; status: Person["status"]; applications: AppliedRole[] }
 
 /** Live progress the pipeline reports while it runs (scraper/progress.py), drawn as the refresh Sankey. */

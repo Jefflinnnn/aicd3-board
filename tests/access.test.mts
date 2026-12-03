@@ -49,6 +49,7 @@ const user = (id: string, email: string, emailVerified = true): FakeUser => ({ i
 const A = await import("../lib/actions")
 const P = await import("../lib/people-actions")
 const AP = await import("../lib/application-actions")
+const { applyBy } = await import("../lib/data")
 const R = await import("../lib/refresh-actions")
 const RS = await import("../lib/server/refresh")
 const { db } = await import("../lib/server/db")
@@ -1001,6 +1002,44 @@ describe("who applied to what", () => {
     assert.equal(kept?.state, "removed")
     assert.equal(kept?.title, "Data Science Intern")   // its own copy of the role
     assert.equal(r.students.find((s) => s.id === bob.id)?.applications.length, 1)
+  })
+
+  it("says when each role closed, and how", async () => {
+    as(staff)
+    const past = "2026-01-15"
+    const open = (id: string) => job(id, { deadline: "2099-06-01" })
+    await A.saveJobs([open("cl1"), job("cl2", { deadline: past }), open("cl3"), open("cl4")])
+    as(alice)
+    await A.setStatus(["cl1", "cl2", "cl3", "cl4"], "applied")
+    as(staff)
+    await A.saveJobs([{ ...open("cl3"), closed: true } as never])   // taken down
+    await A.moveToBin(["cl4"])
+    const mine = async () => (await AP.listApplications()).students.find((s) => s.id === alice.id)!.applications
+    const of = async (id: string) => (await mine()).find((x) => x.postingId === id)!
+    const live = await of("cl1")
+    assert.equal(live.state, "open")
+    assert.equal(live.closed, undefined)
+    assert.equal(live.applyBy, applyBy(open("cl1") as never))
+    assert.deepEqual((await of("cl2")).closed, { on: past, how: "deadline" })
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" })
+    assert.deepEqual((await of("cl3")).closed, { on: today, how: "taken-down" })
+    assert.deepEqual((await of("cl4")).closed, { on: today, how: "binned" })
+    await A.deleteForever(["cl4"])
+    assert.deepEqual((await of("cl4")).closed, { on: "", how: "deleted" })
+  })
+
+  it("the database stamps closedAt when a posting closes, keeps it while closed, clears it on reopening", async () => {
+    as(staff)
+    await A.saveJobs([job("ts1")])
+    const at = async () => (await prisma.posting.findUniqueOrThrow({ where: { id: "ts1" } })).closedAt
+    assert.equal(await at(), null)
+    await prisma.posting.update({ where: { id: "ts1" }, data: { closed: true } })
+    const first = await at()
+    assert.ok(first)
+    await prisma.posting.update({ where: { id: "ts1" }, data: { closed: true, title: "Edited while closed" } })
+    assert.equal((await at())?.getTime(), first!.getTime())   // a later write doesn't move it
+    await prisma.posting.update({ where: { id: "ts1" }, data: { closed: false } })
+    assert.equal(await at(), null)
   })
 
   it("un-marking or moving back to saved takes it off the list", async () => {
