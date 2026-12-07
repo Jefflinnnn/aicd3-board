@@ -55,14 +55,14 @@ export function CommandMenu({ open, onOpenChange, onToggleSidebar }: { open: boo
       if (e.key === "[") { e.preventDefault(); onToggleSidebar(); return }
       if (k === "g") { gAt.current = Date.now(); return }
       if (Date.now() - gAt.current < 900) {
-        const dest = { d: "dashboard", j: "jobs", c: "companies", r: me.roles ? "roles" : "", a: me.canEdit ? "admin" : "", s: "settings" }[k]
+        const dest = { d: "dashboard", j: "jobs", c: "companies", r: me.roles ? "roles" : "", a: me.canEdit ? (me.role === "admin" ? "admin" : "staff") : "", s: "settings" }[k]
         gAt.current = 0
         if (dest) { e.preventDefault(); go(dest) }
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [open, onOpenChange, onToggleSidebar, go, me.canEdit, me.roles])
+  }, [open, onOpenChange, onToggleSidebar, go, me.canEdit, me.role, me.roles])
 
   // clear the search when the menu closes, however it was closed
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -80,7 +80,7 @@ export function CommandMenu({ open, onOpenChange, onToggleSidebar }: { open: boo
     { id: "jobs", label: "Job board", Icon: BriefcaseBusiness, keys: ["G", "J"] },
     { id: "companies", label: "Company info", Icon: Building2, keys: ["G", "C"] },
     ...(me.roles ? [{ id: "roles", label: "Full-time roles", Icon: UserRoundSearch, keys: ["G", "R"] }] : []),
-    ...(me.canEdit ? [{ id: "admin", label: "Admin", Icon: ShieldCheck, keys: ["G", "A"] }] : []),
+    ...(me.canEdit ? [{ id: me.role === "admin" ? "admin" : "staff", label: me.role === "admin" ? "Admin" : "Staff", Icon: ShieldCheck, keys: ["G", "A"] }] : []),
     { id: "settings", label: "Settings", Icon: SettingsIcon, keys: ["G", "S"] },
   ]
   const term = q.trim().toLowerCase()

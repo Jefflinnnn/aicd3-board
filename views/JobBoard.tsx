@@ -19,6 +19,7 @@ import { DEGREE_OPTIONS, degreeLevels, degreeMatch } from "@/lib/degree"
 import { BAY_AREA, DEFAULT_FILTERS, EMPTY_FILTERS, START_UNKNOWN, STATE_PREFIX, SORT_PRESETS, useApp, type DeadlineFilter, type JobFilters, type PostedFilter, type SortKey, type SortSpec, type StatusFilter } from "@/lib/state"
 import { CATS, COMPANIES, MONTH_NAMES, TYPES, ageDays, applyBy, canStartIn, catById, coById, daysLeft, fmt, isLive, isBayArea, jobLocations, milesFromHome, parse, store, type Job } from "@/lib/data"
 import type { MyStatus } from "@/lib/backend"
+import type { AppliedGone } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 /* ---------- filter vocabulary ---------- */
@@ -45,15 +46,77 @@ function deadlineRank(j: Job): [number, number] {
 }
 
 /** Per-viewer convenience: the board remembers its view in this browser. */
-interface BoardView { q: string; filters: JobFilters; sort: SortSpec; tab: Tab; pageSize: number; filtersV?: number }
+interface TabView { q: string; filters: JobFilters }
+/** each tab (To apply, Saved, Applied) keeps its own search and filters, so narrowing one never changes the others */
+type Views = Record<Tab, TabView>
+interface BoardView { views: Views; sort: SortSpec; tab: Tab; pageSize: number; filtersV?: number }
 /** bump when DEFAULT_FILTERS changes, so remembered filters from before don't hide the new defaults */
-const FILTERS_V = 3
+const FILTERS_V = 4
 const STATE_NAMES: Record<string, string> = { CA: "California", MA: "Massachusetts", NJ: "New Jersey", NY: "New York", PA: "Pennsylvania", IL: "Illinois", IN: "Indiana", NC: "North Carolina", MD: "Maryland", WA: "Washington", CT: "Connecticut", OR: "Oregon", OH: "Ohio", GA: "Georgia", UT: "Utah", TX: "Texas", RI: "Rhode Island", DE: "Delaware", MO: "Missouri", CO: "Colorado" }
 const stateOf = (loc: string) => /, ([A-Z]{2})$/.exec(loc)?.[1] || ""
 /** a location filter value matches a site: "region:bay" any Bay Area site, "state:CA" any California site, else the exact site */
 const locMatch = (value: string, loc: string) =>
   value === BAY_AREA ? isBayArea(loc) : value.startsWith(STATE_PREFIX) ? stateOf(loc) === value.slice(STATE_PREFIX.length) : value === loc
 const sameFilters = (a: JobFilters, b: JobFilters) => JSON.stringify(a) === JSON.stringify(b)
+
+/** whether a role passes one tab's search and filters; `mineToo`: they saved or applied to it, so it stays listed after it closes */
+function rowMatches(j: Job, { q, filters }: TabView, isNew: (j: Job) => boolean, mineToo: boolean): boolean {
+  const c = coById(j.company)
+  const ql = q.trim().toLowerCase()
+  if (ql) {
+    const hay = [j.title, c.name, jobLocations(j).join(" "), j.summary, j.resp.join(" "), j.quals.join(" "), catById(j.category).label, j.term, j.reqId || ""].join(" ").toLowerCase()
+    if (!ql.split(/\s+/).every((w) => hay.includes(w))) return false
+  }
+  if (filters.newOnly && !isNew(j)) return false
+  if (filters.company.length && !filters.company.includes(j.company)) return false
+  if (filters.location.length && !jobLocations(j).some((l) => filters.location.some((v) => locMatch(v, l)))) return false
+  if (filters.category.length && !filters.category.includes(j.category)) return false
+  if (filters.type.length && !filters.type.includes(c.type)) return false
+  if (filters.degree.length && !degreeMatch(filters.degree, degreeLevels(j))) return false
+  if (filters.start.length && !filters.start.some((m) => (m === START_UNKNOWN ? !j.startFrom : canStartIn(j, Number(m))))) return false
+  if (filters.posted && ageDays(j) > Number(filters.posted)) return false
+  const live = isLive(j)
+  // saved and applied roles stay visible after they close, so students can track them
+  if (filters.status === "live" && !live && !mineToo) return false
+  if (filters.status === "expired" && live) return false
+  if (filters.deadline) {
+    const d = daysLeft(j)
+    if (filters.deadline === "rolling") { if (j.deadline) return false }
+    else if (d === null || d < 0 || d > (filters.deadline === "week" ? 7 : Number(filters.deadline))) return false
+  }
+  return true
+}
+
+/** Roles they applied to that have left the board. Folded away so they don't crowd the list, but still part of the Applied count. */
+function GoneRoles({ items }: { items: AppliedGone[] }) {
+  return (
+    <details className="group border-t">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-0 -rotate-90" aria-hidden />
+        No longer listed
+        <span className="rounded-full bg-foreground/[0.06] px-2 text-xs tabular-nums text-muted-foreground">{items.length}</span>
+        <span className="font-normal text-muted-foreground">· still counted in your Applied total</span>
+      </summary>
+      <ul className="border-t">
+        {items.map((g) => (
+          <li key={g.postingId} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2.5 text-sm text-muted-foreground last:border-b-0">
+            <span className="min-w-[220px] flex-1">
+              <span className="font-medium text-foreground">{g.title}</span>
+              <span className="block text-xs">{[g.company, g.location].filter(Boolean).join(" · ")}</span>
+            </span>
+            <span className="text-xs tabular-nums">Applied {new Date(g.appliedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">No longer listed</span>
+            {g.url && (
+              <a href={g.url} target="_blank" rel="noopener noreferrer" aria-label={`Open the original posting for ${g.title} in a new tab`} className="inline-grid size-8 place-items-center rounded-md text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <ExternalLink className="size-4" />
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
 
 /* ---------- menu content shared by headers, chips and “+ Filter” ---------- */
 function ListOptions({ prop, options, selected, onChange }: { prop: ListProp; options: [string, string][]; selected: string[]; onChange: (v: string[]) => void }) {
@@ -98,26 +161,36 @@ function RadioOptions<T extends string>({ label, value, options, onChange }: { l
 export default function JobBoard() {
   const { jobs, mine, applied, saved, setStatus, openJob, openReport, settings, setSettings, pendingFilter, pendingTab, clearPendingFilter, isNew } = useApp()
   const remembered = store.get<Partial<BoardView>>("board", {})
-  // the default view (Bay Area, discovery and development) unless this person turned it off in Settings
+  // the default view (Bay Area, discovery and development) unless this person turned it off in Settings; it applies to To apply.
+  // Saved and Applied are their own lists, so they start with nothing filtered out.
   const defaults = settings.defaultView ? DEFAULT_FILTERS : EMPTY_FILTERS
-  const rememberedFilters = remembered.filtersV === FILTERS_V && remembered.filters ? { ...EMPTY_FILTERS, ...remembered.filters } : null
+  const baseFor = (t: Tab) => (t === "todo" ? defaults : EMPTY_FILTERS)
   // arriving from a link elsewhere (a chart, the map): start with its filters so nothing flips after the page appears
-  const [q, setQ] = useState(pendingFilter ? "" : remembered.q ?? "")
-  const [filters, setFilters] = useState<JobFilters>(
-    pendingFilter ? { ...EMPTY_FILTERS, ...pendingFilter }
-      : rememberedFilters && !(!settings.defaultView && sameFilters(rememberedFilters, DEFAULT_FILTERS)) ? rememberedFilters : { ...defaults }
-  )
+  const [views, setViews] = useState<Views>(() => {
+    const initial = (t: Tab): TabView => {
+      const r = remembered.filtersV === FILTERS_V ? remembered.views?.[t] : undefined
+      const f = r?.filters ? { ...EMPTY_FILTERS, ...r.filters } : null
+      const keep = f && !(t === "todo" && !settings.defaultView && sameFilters(f, DEFAULT_FILTERS))
+      return { q: r?.q ?? "", filters: keep ? f : { ...baseFor(t) } }
+    }
+    const v: Views = { todo: initial("todo"), saved: initial("saved"), done: initial("done") }
+    if (pendingFilter) v[pendingTab || "todo"] = { q: "", filters: { ...EMPTY_FILTERS, ...pendingFilter } }
+    return v
+  })
   const [sort, setSort] = useState<SortSpec>(remembered.sort || presetOf(settings.sort))
   const [tab, setTab] = useState<Tab>(pendingTab || (pendingFilter ? "todo" : remembered.tab || "todo"))
+  const { q, filters } = views[tab]
+  const patchView = (t: Tab, p: Partial<TabView>) => setViews((vs) => ({ ...vs, [t]: { ...vs[t], ...p } }))
+  const setQ = (v: string) => patchView(tab, { q: v })
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(remembered.pageSize || 25)
   const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    store.set("board", { q, filters, sort, tab, pageSize, filtersV: FILTERS_V } satisfies BoardView)
-  }, [q, filters, sort, tab, pageSize])
+    store.set("board", { views, sort, tab, pageSize, filtersV: FILTERS_V } satisfies BoardView)
+  }, [views, sort, tab, pageSize])
   // back to page 1 whenever what's listed changes (adjusted while rendering, not in an effect)
-  const listKey = JSON.stringify([q, filters, sort, tab, pageSize])
+  const listKey = JSON.stringify([views[tab], sort, tab, pageSize])
   const [pageFor, setPageFor] = useState(listKey)
   if (pageFor !== listKey) {
     setPageFor(listKey)
@@ -129,8 +202,7 @@ export default function JobBoard() {
       if (pendingFilter) {
         // a link elsewhere (a chart, the map) handed over filters; apply them once and clear the hand-off
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        setFilters({ ...EMPTY_FILTERS, ...pendingFilter })
-        setQ("")
+        setViews((vs) => ({ ...vs, [pendingTab || "todo"]: { q: "", filters: { ...EMPTY_FILTERS, ...pendingFilter } } }))
       }
       setTab(pendingTab || "todo")
       clearPendingFilter()
@@ -150,7 +222,7 @@ export default function JobBoard() {
     return () => window.removeEventListener("keydown", on)
   }, [])
 
-  const setF = (patch: Partial<JobFilters>) => setFilters((f) => ({ ...f, ...patch }))
+  const setF = (patch: Partial<JobFilters>) => setViews((vs) => ({ ...vs, [tab]: { ...vs[tab], filters: { ...vs[tab].filters, ...patch } } }))
 
   const options: Record<ListProp, [string, string][]> = useMemo(() => ({
     company: COMPANIES.filter((c) => jobs.some((j) => j.company === c.id)).map((c) => [c.id, c.name] as [string, string]),
@@ -171,35 +243,8 @@ export default function JobBoard() {
     start: [...MONTH_NAMES.map((m, i) => [String(i + 1), m] as [string, string]), [START_UNKNOWN, "Not stated"] as [string, string]],
   }), [jobs])
 
-  const list = useMemo(() => {
-    const ql = q.trim().toLowerCase()
-    const out = jobs.filter((j) => {
-      const c = coById(j.company)
-      if (ql) {
-        const hay = [j.title, c.name, jobLocations(j).join(" "), j.summary, j.resp.join(" "), j.quals.join(" "), catById(j.category).label, j.term, j.reqId || ""].join(" ").toLowerCase()
-        if (!ql.split(/\s+/).every((w) => hay.includes(w))) return false
-      }
-      if (filters.newOnly && !isNew(j)) return false
-      if (filters.company.length && !filters.company.includes(j.company)) return false
-      if (filters.location.length && !jobLocations(j).some((l) => filters.location.some((v) => locMatch(v, l)))) return false
-      if (filters.category.length && !filters.category.includes(j.category)) return false
-      if (filters.type.length && !filters.type.includes(c.type)) return false
-      if (filters.degree.length && !degreeMatch(filters.degree, degreeLevels(j))) return false
-      if (filters.start.length && !filters.start.some((m) => (m === START_UNKNOWN ? !j.startFrom : canStartIn(j, Number(m))))) return false
-      if (filters.posted && ageDays(j) > Number(filters.posted)) return false
-      const live = isLive(j)
-      // saved and applied roles stay visible after they close, so students can track them. Decided per role, not
-      // by the open tab: otherwise closed saved/applied roles dropped out of those tabs' counts on To apply
-      const mineToo = saved.has(j.id) || applied.has(j.id)
-      if (filters.status === "live" && !live && !mineToo) return false
-      if (filters.status === "expired" && live) return false
-      if (filters.deadline) {
-        const d = daysLeft(j)
-        if (filters.deadline === "rolling") { if (j.deadline) return false }
-        else if (d === null || d < 0 || d > (filters.deadline === "week" ? 7 : Number(filters.deadline))) return false
-      }
-      return true
-    })
+  const sorted = useMemo(() => {
+    const out = [...jobs]
     const val = (j: Job): string | number => {
       switch (sort.key) {
         case "title": return j.title
@@ -221,13 +266,20 @@ export default function JobBoard() {
       return r * sort.dir || a.title.localeCompare(b.title)
     })
     return out
-  }, [jobs, q, filters, sort, isNew, saved, applied])
+  }, [jobs, sort])
 
-  const groups = {
-    todo: list.filter((j) => !applied.has(j.id) && !saved.has(j.id)),
-    saved: list.filter((j) => saved.has(j.id)),
-    done: list.filter((j) => applied.has(j.id)),
-  }
+  // each tab is filtered by its own search and filters
+  const groups = useMemo(() => ({
+    todo: sorted.filter((j) => !applied.has(j.id) && !saved.has(j.id) && rowMatches(j, views.todo, isNew, false)),
+    saved: sorted.filter((j) => saved.has(j.id) && rowMatches(j, views.saved, isNew, true)),
+    done: sorted.filter((j) => applied.has(j.id) && rowMatches(j, views.done, isNew, true)),
+  }), [sorted, views, saved, applied, isNew])
+  // applied roles that have left the board count too, whatever the filters (staff still see non-live roles in the list, so skip those)
+  const gone = useMemo(() => (mine.gone ?? []).filter((g) => !applied.has(g.postingId)), [mine.gone, applied])
+  const goneShown = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    return words.length ? gone.filter((g) => words.every((w) => [g.title, g.company, g.location].join(" ").toLowerCase().includes(w))) : gone
+  }, [gone, q])
   const rows = groups[tab]
   const pages = Math.max(1, Math.ceil(rows.length / pageSize))
   const cur = Math.min(page, pages)
@@ -242,15 +294,14 @@ export default function JobBoard() {
     .sort((a, b) => (daysLeft(a) as number) - (daysLeft(b) as number))
 
   const activeList = (Object.keys(options) as ListProp[]).filter((p) => filters[p].length)
-  const anyFilter = !!(q || !sameFilters(filters, defaults))
-  const resetAll = () => { setQ(""); setFilters({ ...defaults }) }
-  const onDefaults = settings.defaultView && !q && sameFilters(filters, DEFAULT_FILTERS)
+  const anyFilter = !!(q || !sameFilters(filters, baseFor(tab)))
+  const resetAll = () => patchView(tab, { q: "", filters: { ...baseFor(tab) } })
+  const onDefaults = tab === "todo" && settings.defaultView && !q && sameFilters(filters, DEFAULT_FILTERS)
   const setDefaultView = (on: boolean) => {
     setSettings({ defaultView: on })
-    setQ("")
-    setFilters({ ...(on ? DEFAULT_FILTERS : EMPTY_FILTERS) })
+    patchView("todo", { q: "", filters: { ...(on ? DEFAULT_FILTERS : EMPTY_FILTERS) } })
   }
-  const showAll = () => { setQ(""); setFilters({ ...EMPTY_FILTERS }) }
+  const showAll = () => patchView(tab, { q: "", filters: { ...EMPTY_FILTERS } })
 
   const chipText = (p: ListProp) => {
     const names = filters[p].map((v) => options[p].find((o) => o[0] === v)?.[1] || v)
@@ -438,7 +489,7 @@ export default function JobBoard() {
         items={[
           ["todo", <>To apply <span key={bump.todo} className="rounded-full bg-foreground/[0.06] px-2 text-xs tabular-nums text-muted-foreground duration-500 ease-out animate-in zoom-in-50">{groups.todo.length}</span></>],
           ["saved", <>Saved <span key={bump.saved} className="rounded-full bg-primary/10 px-2 text-xs tabular-nums text-primary duration-500 ease-out animate-in zoom-in-50">{groups.saved.length}</span></>],
-          ["done", <>Applied <span key={bump.done} className="rounded-full bg-good/15 px-2 text-xs tabular-nums text-good duration-500 ease-out animate-in zoom-in-50">{groups.done.length}</span></>],
+          ["done", <>Applied <span key={bump.done} className="rounded-full bg-good/15 px-2 text-xs tabular-nums text-good duration-500 ease-out animate-in zoom-in-50">{groups.done.length + gone.length}</span></>],
         ]}
       />
 
@@ -530,18 +581,22 @@ export default function JobBoard() {
 
           {/* fixed summary: stays put however many filter chips wrap on the left */}
           <div className="flex h-8 shrink-0 items-center gap-2 text-sm text-muted-foreground">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <label className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-1.5">
-                  <Switch checked={settings.defaultView} onCheckedChange={setDefaultView} aria-describedby="default-view-help" />
-                  Default view
-                </label>
-              </TooltipTrigger>
-              <TooltipContent id="default-view-help" className="max-w-xs">
-                {settings.defaultView ? "On: the board starts with live drug discovery and development roles in the Bay Area. Turn off to start with every role." : "Off: the board starts with every role. Turn on to start with live drug discovery and development roles in the Bay Area."}
-              </TooltipContent>
-            </Tooltip>
-            <span aria-hidden className="h-3.5 w-px bg-border" />
+            {tab === "todo" && (
+              <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <label className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-1.5">
+                    <Switch checked={settings.defaultView} onCheckedChange={setDefaultView} aria-describedby="default-view-help" />
+                    Default view
+                  </label>
+                </TooltipTrigger>
+                <TooltipContent id="default-view-help" className="max-w-xs">
+                  {settings.defaultView ? "On: the board starts with live drug discovery and development roles in the Bay Area. Turn off to start with every role." : "Off: the board starts with every role. Turn on to start with live drug discovery and development roles in the Bay Area."}
+                </TooltipContent>
+              </Tooltip>
+              <span aria-hidden className="h-3.5 w-px bg-border" />
+              </>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="sm" className="h-8 gap-1 text-muted-foreground">
@@ -564,12 +619,12 @@ export default function JobBoard() {
         <div key={tab} className="duration-200 ease-out animate-in fade-in">
           {rows.length === 0 ? (
             <p className="px-4 py-14 text-center text-sm text-muted-foreground">
-              {tab === "done" && !applied.size ? "Roles you mark as applied show up here." : tab === "saved" && !saved.size ? "Save roles with the bookmark to come back to them." : "No postings match these filters."}
+              {tab === "done" && !applied.size && !gone.length ? "Roles you mark as applied show up here." : tab === "saved" && !saved.size ? "Save roles with the bookmark to come back to them." : "No postings match these filters."}
               {onDefaults ? (
                 <> This is the default view: drug discovery and development roles in the Bay Area. <button className="text-primary hover:underline" onClick={showAll}>Show every role</button> or <button className="text-primary hover:underline" onClick={() => setDefaultView(false)}>turn the default view off</button></>
-              ) : (
+              ) : anyFilter ? (
                 <> <button className="text-primary hover:underline" onClick={resetAll}>Reset filters</button> or <button className="text-primary hover:underline" onClick={showAll}>show every role</button></>
-              )}
+              ) : null}
             </p>
           ) : (
             <>
@@ -679,6 +734,7 @@ export default function JobBoard() {
               <Pager id="board-rows" page={cur} pageSize={pageSize} total={rows.length} sizes={[25, 50, 100]} onPage={setPage} onPageSize={setPageSize} />
             </>
           )}
+          {tab === "done" && goneShown.length > 0 && <GoneRoles items={goneShown} />}
         </div>
       </section>
 

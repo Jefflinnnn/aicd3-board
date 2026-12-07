@@ -163,6 +163,9 @@ model Application {
   /// the posting's deadline when they applied (YYYY-MM-DD); "" = rolling
   deadline  String   @default("")
   appliedAt DateTime @default(now())
+  /// the posting's text when they applied (kind, summary, resp, quals, term, mode, pay, reqId, posted, locations),
+  /// for the staff role view and the student's own list once the posting is gone; null for older rows whose posting was already gone
+  detail    Json?
 
   user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
 

@@ -10,6 +10,8 @@ export interface Mine {
   lastVisit?: number
   /** this person's dashboard arrangement: section order and the ones they hid */
   layout?: DashLayout
+  /** roles they applied to that have since left the board: still counted as applied, listed apart from the rest */
+  gone?: AppliedGone[]
 }
 export interface Meta {
   customCats: Category[]
@@ -61,8 +63,9 @@ export interface Person {
 }
 export interface Invite { email: string; role: Role; createdAt: number }
 
-/** Whether the role a student applied to can still be applied to: still open, past its deadline or taken down, or deleted from the board. */
-export type AppliedPostingState = "open" | "expired" | "removed"
+/** Whether the role a student applied to can still be applied to: live, or closed (past its deadline, taken down,
+ *  moved off the board, or deleted). Staff see just these two. */
+export type AppliedPostingState = "open" | "closed"
 export interface AppliedRole {
   postingId: string
   title: string
@@ -74,12 +77,41 @@ export interface AppliedRole {
   state: AppliedPostingState
   /** open: the last day to apply now (YYYY-MM-DD), "" for rolling */
   applyBy?: string
-  /** not open: when it closed (YYYY-MM-DD, "" when unknown) and how */
-  closed?: { on: string; how: ClosedHow }
+  /** closed: the day it closed (YYYY-MM-DD), "" when that wasn't kept */
+  closedOn?: string
 }
-/** deadline passed · rolling posting aged out · taken down (gone from the company's site, or by staff) ·
- *  moved to the bin · pulled back into the review queue · deleted for good (no date kept) */
-export type ClosedHow = "deadline" | "rolling" | "taken-down" | "binned" | "review" | "deleted"
+/** A role as it was posted, for staff to read after it has closed: from the posting itself while it still exists,
+ *  otherwise the copy saved when a student applied. */
+export interface RoleInfo {
+  postingId: string
+  title: string
+  company: string
+  location: string
+  locations: string[]
+  url: string
+  /** the last day to apply (YYYY-MM-DD), "" for rolling */
+  deadline: string
+  posted: string
+  term: string
+  mode: string
+  pay: string
+  reqId: string
+  summary: string
+  resp: string[]
+  quals: string[]
+  /** where this text came from */
+  source: "posting" | "saved copy" | "title only"
+}
+/** A role a student applied to that is no longer on the board, kept from the copy saved when they applied. */
+export interface AppliedGone {
+  postingId: string
+  title: string
+  company: string
+  location: string
+  url: string
+  deadline: string
+  appliedAt: number
+}
 export interface StudentApplications { id: string; name: string | null; email: string; status: Person["status"]; applications: AppliedRole[] }
 
 /** Live progress the pipeline reports while it runs (scraper/progress.py), drawn as the refresh Sankey. */

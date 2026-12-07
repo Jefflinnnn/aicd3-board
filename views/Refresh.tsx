@@ -55,7 +55,7 @@ const listening = (st: RefreshStatus | null, now: number) => !!st?.requestCheck 
  * and Refresh now), then the latest run's four steps as cards; the selected step's detail shows below them and
  * follows the running step until someone picks one. Earlier runs fold away at the bottom.
  */
-export function Refresh() {
+export function Refresh({ readOnly = false }: { readOnly?: boolean }) {
   const { mode, reload, demo } = useApp()
   const [st, setSt] = useState<RefreshStatus | null>(null)
   const [busy, setBusy] = useState(false)
@@ -204,6 +204,13 @@ export function Refresh() {
           </div>
           {st && (
             st.schedulerHere ? (
+              readOnly ? (
+                <p className="text-xs text-muted-foreground">
+                  <Clock className="mr-1 inline size-3 -translate-y-px" />
+                  {st.autoRefresh ? `Refreshes automatically ${everyDays === 1 ? "every day" : `every ${everyDays} days`}` : "Automatic refresh is off"}
+                  {st.autoRefresh && <> · next {st.nextAt && st.nextAt > now ? when(st.nextAt) : "within 15 minutes"}</>}
+                </p>
+              ) : (
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <Switch id="auto-refresh" className="scale-90" checked={st.autoRefresh} disabled={busy} onCheckedChange={(on) => act(() => setAutoRefresh(on, 24), on ? "Will refresh every day" : "Automatic refresh off")} />
                 <Label htmlFor="auto-refresh" className="cursor-pointer text-xs font-normal">
@@ -211,6 +218,7 @@ export function Refresh() {
                 </Label>
                 {st.autoRefresh && <span>· next {st.nextAt && st.nextAt > now ? when(st.nextAt) : "within 15 minutes"}</span>}
               </div>
+              )
             ) : (
               <p className={cn("text-xs", stale(st.lastScheduled, now) ? "text-warn" : "text-muted-foreground")}>
                 <Clock className="mr-1 inline size-3 -translate-y-px" />
@@ -234,7 +242,7 @@ export function Refresh() {
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => setFlowOpen(true)}><Route className="size-4" /> How d3 routes</Button>
-          {primary}
+          {!readOnly && primary}
         </div>
       </div>
 
@@ -266,7 +274,7 @@ export function Refresh() {
       {!st ? (
         <p className="py-8 text-center text-sm text-muted-foreground">Loading…</p>
       ) : !last ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">No refresh has run yet. Refresh now starts the first one.</p>
+        <p className="py-8 text-center text-sm text-muted-foreground">No refresh has run yet.{readOnly ? "" : " Refresh now starts the first one."}</p>
       ) : !isRefresh ? (
         <div className="mt-3"><RunRow run={last} detailed /></div>
       ) : (
@@ -291,7 +299,7 @@ export function Refresh() {
         </details>
       )}
 
-      <D3RoutingDialog open={flowOpen} onOpenChange={setFlowOpen} status={st} tally={tally} onSetup={setUp} busy={busy || running} />
+      <D3RoutingDialog open={flowOpen} onOpenChange={setFlowOpen} status={st} tally={tally} onSetup={readOnly ? undefined : setUp} busy={busy || running} />
     </Panel>
   )
 }

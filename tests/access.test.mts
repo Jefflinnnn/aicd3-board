@@ -687,14 +687,22 @@ describe("job data refresh", () => {
     throw new Error("run never finished")
   }
 
-  it("only staff can start one, and two clicks start one run", async () => {
+  it("only admins can start, stop or set one up; staff can see how it's going; two clicks start one run", async () => {
     await prisma.profile.createMany({ data: [
       { id: admin.id, email: admin.email, emailVerified: true, role: "admin", status: "active" },
+      { id: staff.id, email: staff.email, emailVerified: true, role: "staff", status: "active" },
       { id: alice.id, email: alice.email, emailVerified: true, role: "student", status: "active" },
     ] })
     as(alice)
     await rejects(R.refreshNow())
     await rejects(R.getRefreshStatus())
+    as(staff)
+    await rejects(R.refreshNow())
+    await rejects(R.stopRefresh())
+    await rejects(R.setupClassifier())
+    await rejects(R.setAutoRefresh(true))
+    assert.equal((await R.getRefreshStatus()).problem, null)   // the status itself is theirs to read
+    assert.equal(await prisma.scrapeRun.count(), 0)
     as(admin)
     process.env.FAKE_SLEEP = "1"
     const [a, b] = await Promise.all([R.refreshNow(), R.refreshNow()])
@@ -990,21 +998,21 @@ describe("who applied to what", () => {
     as(staff)
     await A.saveJobs([{ ...job("ap1"), closed: true } as never])
     let r = await AP.listApplications()
-    assert.equal(r.students.find((s) => s.id === alice.id)!.applications.find((x) => x.postingId === "ap1")?.state, "expired")
+    assert.equal(r.students.find((s) => s.id === alice.id)!.applications.find((x) => x.postingId === "ap1")?.state, "closed")
     await A.moveToBin(["ap1"])
     r = await AP.listApplications()
-    assert.equal(r.students.find((s) => s.id === alice.id)!.applications.find((x) => x.postingId === "ap1")?.state, "removed")
+    assert.equal(r.students.find((s) => s.id === alice.id)!.applications.find((x) => x.postingId === "ap1")?.state, "closed")
     await A.deleteForever(["ap1"])
     assert.equal(await prisma.posting.count({ where: { id: "ap1" } }), 0)
     assert.equal(await prisma.jobStatus.count({ where: { postingId: "ap1" } }), 0)   // the student's own list entry is gone with it
     r = await AP.listApplications()
     const kept = r.students.find((s) => s.id === alice.id)!.applications.find((x) => x.postingId === "ap1")
-    assert.equal(kept?.state, "removed")
+    assert.equal(kept?.state, "closed")
     assert.equal(kept?.title, "Data Science Intern")   // its own copy of the role
     assert.equal(r.students.find((s) => s.id === bob.id)?.applications.length, 1)
   })
 
-  it("says when each role closed, and how", async () => {
+  it("a role is live or closed, and a closed one says which day", async () => {
     as(staff)
     const past = "2026-01-15"
     const open = (id: string) => job(id, { deadline: "2099-06-01" })
@@ -1018,14 +1026,82 @@ describe("who applied to what", () => {
     const of = async (id: string) => (await mine()).find((x) => x.postingId === id)!
     const live = await of("cl1")
     assert.equal(live.state, "open")
-    assert.equal(live.closed, undefined)
+    assert.equal(live.closedOn, undefined)
     assert.equal(live.applyBy, applyBy(open("cl1") as never))
-    assert.deepEqual((await of("cl2")).closed, { on: past, how: "deadline" })
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" })
-    assert.deepEqual((await of("cl3")).closed, { on: today, how: "taken-down" })
-    assert.deepEqual((await of("cl4")).closed, { on: today, how: "binned" })
+    for (const [id, on] of [["cl2", past], ["cl3", today], ["cl4", today]] as const) {
+      const a = await of(id)
+      assert.equal(a.state, "closed", id)   // only ever "open" or "closed", however it closed
+      assert.equal(a.closedOn, on, id)
+    }
     await A.deleteForever(["cl4"])
-    assert.deepEqual((await of("cl4")).closed, { on: "", how: "deleted" })
+    const gone = await of("cl4")
+    assert.equal(gone.state, "closed")
+    assert.equal(gone.closedOn, "")   // deleted for good: no date was kept
+  })
+
+  it("students are listed in the order they first applied, earliest first", async () => {
+    as(alice)
+    await A.setStatus(["ap1"], "applied")
+    as(bob)
+    await A.setStatus(["ap2"], "applied")
+    await prisma.application.updateMany({ where: { userId: bob.id }, data: { appliedAt: new Date("2026-01-01T12:00:00Z") } })
+    await prisma.application.updateMany({ where: { userId: alice.id }, data: { appliedAt: new Date("2026-02-01T12:00:00Z") } })
+    as(staff)
+    const { students } = await AP.listApplications()
+    const order = students.map((s) => s.id)
+    assert.ok(order.indexOf(bob.id) < order.indexOf(alice.id))
+  })
+
+  it("a role a student applied to stays counted for them after it leaves the board", async () => {
+    as(staff)
+    await A.saveJobs([job("gn1", { deadline: "2099-06-01" }), job("gn2", { deadline: "2099-06-01" })])
+    as(alice)
+    await A.setStatus(["gn1", "gn2"], "applied")
+    const gone = async () => {
+      as(alice)
+      const r = await A.loadState()
+      assert.equal(r.mode, "cloud")
+      return r.mode === "cloud" ? r.mine.gone ?? [] : []
+    }
+    assert.deepEqual((await gone()).filter((g) => g.postingId.startsWith("gn")), [])   // both still on the board
+    as(staff)
+    await A.moveToBin(["gn1"])
+    await A.deleteForever(["gn1"])
+    const g = (await gone()).filter((x) => x.postingId.startsWith("gn"))
+    assert.deepEqual(g.map((x) => x.postingId), ["gn1"])   // only the one that left
+    assert.equal(g[0].title, "Data Science Intern")        // from the copy saved when she applied
+    assert.ok(g[0].appliedAt > 0)
+    as(bob)
+    const rb = await A.loadState()
+    assert.ok(rb.mode === "cloud" && !(rb.mine.gone ?? []).some((x) => x.postingId === "gn1"))   // someone else's applications aren't hers
+  })
+
+  it("staff can read a role as it was posted, after it closed or was deleted", async () => {
+    as(staff)
+    await A.saveJobs([job("rv1", { deadline: "2099-06-01", summary: "y".repeat(120), resp: ["Run assays"], quals: ["PhD student"], term: "Summer 2027", pay: "$45/hr" })])
+    as(alice)
+    await A.setStatus(["rv1"], "applied")
+    await rejects(AP.getApplicationRole("rv1"))
+    as(staff)
+    const live = await AP.getApplicationRole("rv1")
+    assert.equal(live?.source, "posting")
+    assert.deepEqual(live?.resp, ["Run assays"])
+    await A.moveToBin(["rv1"])
+    await A.deleteForever(["rv1"])
+    const saved = await AP.getApplicationRole("rv1")
+    assert.equal(saved?.source, "saved copy")   // the posting is gone; the copy made when she applied stays
+    assert.equal(saved?.summary, "y".repeat(120))
+    assert.deepEqual(saved?.resp, ["Run assays"])
+    assert.deepEqual(saved?.quals, ["PhD student"])
+    assert.equal(saved?.pay, "$45/hr")
+    // an application from before the text was kept has only its title
+    await prisma.application.updateMany({ where: { postingId: "rv1" }, data: { detail: undefined } })
+    await prisma.$executeRawUnsafe(`UPDATE "Application" SET "detail" = NULL WHERE "postingId" = 'rv1'`)
+    const bare = await AP.getApplicationRole("rv1")
+    assert.equal(bare?.source, "title only")
+    assert.equal(bare?.title, "Data Science Intern")
+    assert.equal(await AP.getApplicationRole("never-existed"), null)
   })
 
   it("the database stamps closedAt when a posting closes, keeps it while closed, clears it on reopening", async () => {

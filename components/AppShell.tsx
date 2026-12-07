@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Link from "next/link"
 import { useNow } from "@/lib/useNow"
 import { usePathname, useRouter } from "next/navigation"
-import { BriefcaseBusiness, Building2, ChevronRight, ChevronsUpDown, Keyboard, LogOut, Monitor, Moon, Sun, GraduationCap, LayoutDashboard, UserRoundSearch, Lock, PanelLeftClose, PanelLeftOpen, Search, Settings as SettingsIcon, ShieldCheck } from "lucide-react"
+import { BriefcaseBusiness, Building2, ChevronRight, ChevronsUpDown, Keyboard, LogOut, Monitor, Moon, Sun, GraduationCap, LayoutDashboard, UserRoundSearch, Lock, PanelLeftClose, PanelLeftOpen, Search, Settings as SettingsIcon, ShieldCheck, ClipboardCheck } from "lucide-react"
 import { Toaster } from "@/components/ui/sonner"
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
@@ -34,8 +34,10 @@ const PAGES = [
   // private: only for PRIVATE_ROLES_EMAILS (me.roles); the server checks it again before sending any role
   { id: "roles", label: "Full-time Roles", Icon: UserRoundSearch },
   { id: "admin", label: "Admin", Icon: ShieldCheck },
+  // the curated version of Admin for program staff (admins have the whole thing)
+  { id: "staff", label: "Staff", Icon: ClipboardCheck },
 ] as const
-const ALL_PAGES = ["dashboard", "jobs", "companies", "roles", "admin", "settings"]
+const ALL_PAGES = ["dashboard", "jobs", "companies", "roles", "admin", "staff", "settings"]
 /** Each page has its own URL: / is the dashboard, the rest are /jobs, /companies, /admin and /settings. */
 const pageFromPath = (path: string | null) => {
   const seg = (path || "/").split("/")[1] || "dashboard"
@@ -48,7 +50,7 @@ function Logo() {
   return <svg viewBox="52 50 400 400" className="size-[26px]" aria-hidden dangerouslySetInnerHTML={{ __html: AICD_LOGO_INNER }} />
 }
 
-const PAGE_LABEL: Record<string, string> = { dashboard: "Dashboard", jobs: "Job board", companies: "Company info", roles: "Full-time roles", admin: "Admin", settings: "Settings" }
+const PAGE_LABEL: Record<string, string> = { dashboard: "Dashboard", jobs: "Job board", companies: "Company info", roles: "Full-time roles", admin: "Admin", staff: "Staff", settings: "Settings" }
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
 /** The public demo's notice: what this is, that the data is made up, and where the real board lives. */
@@ -107,10 +109,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const setStudentView = (v: boolean) => {
     setStudentViewS(v)
     store.set("studentView", v)
-    if (v && pageFromPath(window.location.pathname) === "admin") router.replace("/")
+    if (v && ["admin", "staff"].includes(pageFromPath(window.location.pathname))) router.replace("/")
     toast(v ? "Showing the student view" : "Back to the staff view")
   }
-  const me = useMemo(() => ({ ...backend.me, canEdit: backend.me.canEdit && !studentView }), [backend.me, studentView])
+  // Admins can also preview the Staff tab as program staff see it. The server still goes by the real role.
+  const [staffView, setStaffViewS] = useState(() => store.get<boolean>("staffView", false))
+  const setStaffView = (v: boolean) => {
+    setStaffViewS(v)
+    store.set("staffView", v)
+    if (pageFromPath(window.location.pathname) === (v ? "admin" : "staff")) router.replace(v ? "/staff" : "/admin")
+    toast(v ? "Showing the staff view" : "Back to the admin view")
+  }
+  const me = useMemo(
+    () => ({ ...backend.me, canEdit: backend.me.canEdit && !studentView, role: backend.me.role === "admin" && staffView ? ("staff" as const) : backend.me.role }),
+    [backend.me, studentView, staffView]
+  )
   const [reportOpen, setReportOpen] = useState(false)
   const [reportJob, setReportJob] = useState<string | null>(null)
   const [settings, setSettingsS] = useState<Settings>(() => {
@@ -119,6 +132,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return s
   })
   const page = pageFromPath(pathname)
+  // program staff don't have the Admin page: their version of it is the Staff page
+  const toStaff = me.canEdit && me.role === "staff" && page === "admin"
+  useEffect(() => { if (toStaff) router.replace("/staff") }, [toStaff, router])
   const [leaving, setLeaving] = useState(false)
   const [navPage, setNavPage] = useState(page) // the sidebar highlight moves right away
   const [narrow, setNarrow] = useState(() => window.innerWidth <= 760)
@@ -236,12 +252,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // counts that are worth a glance: new roles for everyone, the review queue for staff
   const newCount = useMemo(() => jobs.filter((j) => isLive(j) && isNew(j)).length, [jobs, isNew])
   const reviewCount = me.canEdit ? backend.staged.filter((x) => x.review.status === "pending").length : 0
-  const badgeFor = (id: string) => (id === "jobs" ? newCount : id === "admin" ? reviewCount : 0)
+  const badgeFor = (id: string) => (id === "jobs" ? newCount : id === "admin" || id === "staff" ? reviewCount : 0)
+  const reviewTab = (id: string) => id === "admin" || id === "staff"
 
   const NavItem = ({ id, label, Icon }: { id: string; label: string; Icon: typeof LayoutDashboard }) => {
     const active = navPage === id
     const n = badgeFor(id)
-    const badgeLabel = id === "admin" ? `${n} waiting for review` : `${n} new since your last visit`
+    const badgeLabel = reviewTab(id) ? `${n} waiting for review` : `${n} new since your last visit`
     const link = (
       <Link
         href={hrefFor(id)}
@@ -263,10 +280,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Icon className="size-[18px] shrink-0" strokeWidth={1.8} />
         {!collapsed && <span className="truncate">{label}</span>}
         {!collapsed && n > 0 && (
-          <span aria-label={badgeLabel} className={cn("ml-auto min-w-5 rounded-full px-1.5 text-center text-[0.68rem] font-semibold leading-5 tabular-nums", id === "admin" ? "bg-warn-soft text-warn" : "bg-primary/10 text-primary")}>{n}</span>
+          <span aria-label={badgeLabel} className={cn("ml-auto min-w-5 rounded-full px-1.5 text-center text-[0.68rem] font-semibold leading-5 tabular-nums", reviewTab(id) ? "bg-warn-soft text-warn" : "bg-primary/10 text-primary")}>{n}</span>
         )}
-        {!collapsed && (id === "admin" || id === "roles") && n === 0 && <Lock className="ml-auto size-3.5 opacity-50" aria-label={id === "roles" ? "only you" : "staff only"} />}
-        {collapsed && n > 0 && <span aria-label={badgeLabel} className={cn("absolute right-1 top-1 size-2 rounded-full ring-2 ring-sidebar", id === "admin" ? "bg-warn" : "bg-primary")} />}
+        {!collapsed && (reviewTab(id) || id === "roles") && n === 0 && <Lock className="ml-auto size-3.5 opacity-50" aria-label={id === "roles" ? "only you" : "staff only"} />}
+        {collapsed && n > 0 && <span aria-label={badgeLabel} className={cn("absolute right-1 top-1 size-2 rounded-full ring-2 ring-sidebar", reviewTab(id) ? "bg-warn" : "bg-primary")} />}
       </Link>
     )
     if (!collapsed) return link
@@ -291,7 +308,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const initials = (backend.myName || (mode === "preview" ? "Guest" : isStaff ? "Staff" : "Student"))
     .split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()
-  const roleLabel = backend.demo ? (studentView ? "Demo visitor, viewing as student" : "Demo visitor (admin view)") : isStaff ? (studentView ? "Staff, viewing as student" : backend.me.role === "admin" ? "Admin" : "Program staff") : mode === "pending" ? "Waiting for approval" : "Student"
+  const roleLabel = backend.demo ? (studentView ? "Demo visitor, viewing as student" : "Demo visitor (admin view)") : isStaff ? (studentView ? (backend.me.role === "admin" ? "Admin, viewing as student" : "Staff, viewing as student") : backend.me.role === "admin" ? (staffView ? "Admin, viewing as staff" : "Admin") : "Program staff") : mode === "pending" ? "Waiting for approval" : "Student"
 
   const toggle = () => {
     const next = !collapsed
@@ -348,7 +365,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 className={cn("absolute rounded-lg bg-sidebar-active", pillReady && "transition-[top,left,width,height,opacity] duration-300 [transition-timing-function:cubic-bezier(.3,.7,.2,1)]", !pill && "opacity-0")}
                 style={pill ? { top: pill.top, left: pill.left, width: pill.width, height: pill.height } : undefined}
               />
-              {PAGES.filter((p) => (p.id !== "admin" || me.canEdit) && (p.id !== "roles" || backend.me.roles)).map((p) => <NavItem key={p.id} {...p} />)}
+              {PAGES.filter((p) => (p.id !== "admin" || (me.canEdit && me.role === "admin")) && (p.id !== "staff" || (me.canEdit && me.role === "staff")) && (p.id !== "roles" || backend.me.roles)).map((p) => <NavItem key={p.id} {...p} />)}
             </nav>
             {/* account block: who you are, with settings, theme, student view and shortcuts in one menu */}
             <div className="mt-auto border-t border-sidebar-line pt-2.5">
@@ -395,6 +412,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   {isStaff && (
                     <DropdownMenuCheckboxItem checked={studentView} onCheckedChange={(c) => setStudentView(!!c)}>
                       <GraduationCap className="mr-2 size-4" /> View as student
+                    </DropdownMenuCheckboxItem>
+                  )}
+                  {isStaff && backend.me.role === "admin" && (
+                    <DropdownMenuCheckboxItem checked={staffView && !studentView} disabled={studentView} onCheckedChange={(c) => setStaffView(!!c)}>
+                      <ClipboardCheck className="mr-2 size-4" /> View as staff
                     </DropdownMenuCheckboxItem>
                   )}
                   <DropdownMenuSeparator />
@@ -452,7 +474,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 leaving && "-translate-y-1 opacity-0"
               )}>
               {mode === "cloud" || mode === "preview" ? (
-                page === "settings" || page === "admin" || page === "roles" ? (
+                page === "settings" || page === "admin" || page === "staff" || page === "roles" ? (
                   children
                 ) : !backend.loaded.jobs ? (
                   <Gate kind="loading" />
