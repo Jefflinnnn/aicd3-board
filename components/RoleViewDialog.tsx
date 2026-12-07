@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { getApplicationRole } from "@/lib/application-actions"
+import { getApplicationRole, getMyAppliedRole } from "@/lib/application-actions"
 import { coById, fmt } from "@/lib/data"
 import { reloadIfStale } from "@/lib/stale"
 import { cn } from "@/lib/utils"
@@ -14,23 +14,29 @@ const SOURCE_NOTE: Record<RoleInfo["source"], string> = {
   "title only": "The posting is gone and its text wasn't saved. Only the title, company and location were kept.",
 }
 
+const STUDENT_NOTE: Record<RoleInfo["source"], string> = {
+  posting: "This role is no longer on the job board. This is the posting as it was last listed.",
+  "saved copy": "This role is no longer on the job board. This is the copy saved when you applied.",
+  "title only": "This role was removed before its description was saved. Only the title, company and location were kept.",
+}
+
 /**
  * Staff's read-only view of a role a student applied to: the posting as it was, even after it closed or came
  * down. Same layout as the board's role view, without the student's tools (save, notes, apply).
  */
-export function RoleViewDialog({ role, onClose }: { role: AppliedRole | null; onClose: () => void }) {
+export function RoleViewDialog({ role, onClose, forStudent = false }: { role: AppliedRole | null; onClose: () => void; forStudent?: boolean }) {
   const [res, setRes] = useState<{ id: string; info: RoleInfo | null; failed?: boolean } | null>(null)
   const id = role?.postingId
 
   useEffect(() => {
     if (!id) return
     let off = false
-    getApplicationRole(id).then(
+    ;(forStudent ? getMyAppliedRole : getApplicationRole)(id).then(
       (info) => { if (!off) setRes({ id, info }) },
       (e) => { if (!off && !reloadIfStale(e)) setRes({ id, info: null, failed: true }) },
     )
     return () => { off = true }
-  }, [id])
+  }, [id, forStudent])
 
   const info = res && res.id === id ? res.info : null
   const loading = !!id && !(res && res.id === id)
@@ -54,8 +60,8 @@ export function RoleViewDialog({ role, onClose }: { role: AppliedRole | null; on
           <div className="mb-1 text-xs font-semibold uppercase tracking-[0.08em] text-primary">{company}</div>
           <DialogTitle className="font-display text-2xl leading-tight">{role?.title}</DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={cn("rounded px-1.5 py-px text-xs font-medium", open ? "bg-good/15 text-good" : "bg-muted text-muted-foreground")}>{open ? "Live" : "Closed"}</span>
-            <span>{standing.replace(/^(Live|Closed),? ?/, "")}</span>
+            <span className={cn("rounded px-1.5 py-px text-xs font-medium", open ? "bg-good/15 text-good" : "bg-muted text-muted-foreground")}>{forStudent ? "No longer listed" : open ? "Live" : "Closed"}</span>
+            <span>{forStudent ? `You applied ${new Date(role!.appliedAt).toLocaleDateString("en-US", long)}` : standing.replace(/^(Live|Closed),? ?/, "")}</span>
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-5 px-6 py-5">
@@ -97,7 +103,7 @@ export function RoleViewDialog({ role, onClose }: { role: AppliedRole | null; on
                   <ul className="flex max-w-[65ch] list-disc flex-col gap-1 pl-5 text-[0.95rem]">{info.quals.map((r) => <li key={r}>{r}</li>)}</ul>
                 </section>
               )}
-              <p className="text-xs text-muted-foreground">{SOURCE_NOTE[info.source]}</p>
+              <p className="text-xs text-muted-foreground">{forStudent ? STUDENT_NOTE[info.source] : SOURCE_NOTE[info.source]}</p>
             </>
           )}
         </div>

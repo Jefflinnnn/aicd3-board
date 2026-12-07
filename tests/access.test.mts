@@ -1103,6 +1103,32 @@ describe("who applied to what", () => {
     for (const id of ["rm1", "rm2", "rm3"]) assert.ok(mine.includes(id), id)
   })
 
+  it("a student can read a role she applied to after it left the board, and only her own", async () => {
+    as(staff)
+    await A.saveJobs([job("my1", { deadline: "2099-06-01", summary: "z".repeat(120), resp: ["Build models"] })])
+    as(alice)
+    await A.setStatus(["my1"], "applied")
+    as(staff)
+    await A.pullToReview(["my1"], "the site showed a bot check")
+    await A.setReviewStatus(["my1"], "rejected")
+    as(alice)
+    const rejected = await AP.getMyAppliedRole("my1")
+    assert.equal(rejected?.source, "posting")              // rejected postings are kept, text and all
+    assert.deepEqual(rejected?.resp, ["Build models"])
+    as(bob)
+    assert.equal(await AP.getMyAppliedRole("my1"), null)   // she applied, he didn't
+    as(staff)
+    const queue = (await A.loadState())
+    assert.ok(queue.mode === "cloud")
+    await A.dropStaged(["my1"])                             // "Remove for good" in the review queue
+    as(alice)
+    const kept = await AP.getMyAppliedRole("my1")
+    assert.equal(kept?.source, "saved copy")
+    assert.equal(kept?.summary, "z".repeat(120))
+    const r = await A.loadState()
+    assert.ok(r.mode === "cloud" && (r.mine.gone ?? []).some((g) => g.postingId === "my1"))
+  })
+
   it("staff can read a role as it was posted, after it closed or was deleted", async () => {
     as(staff)
     await A.saveJobs([job("rv1", { deadline: "2099-06-01", summary: "y".repeat(120), resp: ["Run assays"], quals: ["PhD student"], term: "Summer 2027", pay: "$45/hr" })])
