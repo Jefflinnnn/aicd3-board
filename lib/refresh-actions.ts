@@ -2,12 +2,12 @@
 
 /**
  * The Admin page's "Job data refresh" panel: run the scraper pipeline now, stop it, and turn the
- * automatic refresh on or off. Staff only; every change is in the audit log.
+ * automatic refresh on or off. Staff can see the status; only admins can change anything, and every change is in the audit log.
  */
 import { z } from "zod"
 import { requestChanged } from "@/lib/server/refresh-request"
 import { db } from "@/lib/server/db"
-import { audit, requireStaff } from "@/lib/server/access"
+import { audit, requireAdmin, requireStaff } from "@/lib/server/access"
 import { cancelRefresh, classifierInfo, d3Server, schemaProblem, nextScheduled, runnerProblem, startRefresh, sweepDeadRuns } from "@/lib/server/refresh"
 import type { RefreshRun, RefreshStatus, RunProgress } from "@/lib/types"
 
@@ -85,7 +85,7 @@ function hostOf(summary: unknown): string | null {
 }
 
 export async function refreshNow(): Promise<{ started: boolean; queued?: boolean }> {
-  const v = await requireStaff()
+  const v = await requireAdmin()
   if (queueHere()) {
     // leave a request for the GPU PC (scraper/refresh_requests.ps1 checks every few minutes); one at a time, and
     // none while a run is going: the running one already brings the board up to date
@@ -110,7 +110,7 @@ export async function refreshNow(): Promise<{ started: boolean; queued?: boolean
 
 /** One-time setup of the d3 classifier and its model server (scraper/setup_d3.ps1 or .sh), run in the background like a refresh. */
 export async function setupClassifier(): Promise<{ started: boolean }> {
-  const v = await requireStaff()
+  const v = await requireAdmin()
   const { run, started } = await startRefresh("setup", v.id).catch((e) => {
     const problem = schemaProblem(e)
     throw problem ? new Error(problem) : e
@@ -120,7 +120,7 @@ export async function setupClassifier(): Promise<{ started: boolean }> {
 }
 
 export async function stopRefresh(): Promise<{ stopped: boolean }> {
-  const v = await requireStaff()
+  const v = await requireAdmin()
   // a request the GPU PC hasn't picked up yet is simply withdrawn
   const withdrawn = await db().siteMeta.updateMany({ where: { id: 1, refreshRequestedAt: { not: null } }, data: { refreshRequestedAt: null, refreshRequestedBy: null } })
   if (withdrawn.count) {
@@ -133,7 +133,7 @@ export async function stopRefresh(): Promise<{ stopped: boolean }> {
 }
 
 export async function setAutoRefresh(on: boolean, everyHours = 24): Promise<void> {
-  const v = await requireStaff()
+  const v = await requireAdmin()
   const data = { autoRefresh: z.boolean().parse(on), refreshHours: z.number().int().min(6).max(24 * 14).parse(everyHours) }
   await db().siteMeta.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data })
   await audit(v.id, "refresh.schedule", null, data)

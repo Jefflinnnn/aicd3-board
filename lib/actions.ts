@@ -16,7 +16,7 @@ import {
 import { unstage } from "@/lib/review"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type { Category, CompanyRequest, IssueReport, Job, StagedJob } from "@/lib/data"
-import type { DashLayout, LoadResult, Me, Meta, MyStatus } from "@/lib/types"
+import type { AppliedGone, DashLayout, LoadResult, Me, Meta, MyStatus } from "@/lib/types"
 
 const ms = (d: Date | null | undefined) => (d ? d.getTime() : undefined)
 
@@ -40,7 +40,7 @@ export async function loadState(opts: { refresh?: boolean } = {}): Promise<LoadR
   const prisma = db()
   const staff = isStaff(v.role)
   if (staff && !opts.refresh) await purgeOldBin()
-  const [meta, postings, statuses, notes, myReq, myRep] = await Promise.all([
+  const [meta, postings, statuses, notes, myReq, myRep, myApps] = await Promise.all([
     loadCategories(),
     // internships only: full-time roles are private (loadRoles), never on the board, in the queue or in the bin
     prisma.posting.findMany({ where: { kind: "internship", ...(staff ? {} : { state: "live" }) }, orderBy: { posted: "desc" } }),
@@ -48,9 +48,17 @@ export async function loadState(opts: { refresh?: boolean } = {}): Promise<LoadR
     prisma.jobNote.findMany({ where: { userId: v.id } }),
     prisma.companyRequest.findMany({ where: { userId: v.id, resolvedAt: null }, orderBy: { createdAt: "desc" } }),
     prisma.issueReport.findMany({ where: { userId: v.id, resolvedAt: null }, orderBy: { createdAt: "desc" } }),
+    prisma.application.findMany({ where: { userId: v.id }, orderBy: { appliedAt: "desc" } }),
   ])
   const prevVisit = ms(v.lastVisit) ?? null
   if (!opts.refresh) await prisma.profile.update({ where: { id: v.id }, data: { lastVisit: new Date() } })
+
+  const onBoard = new Set(postings.filter((p) => p.state === "live").map((p) => p.id))
+  // roles they applied to that have left the board (closed and cleared, moved to review or the bin, deleted): the saved
+  // copy keeps them counted. Full-time roles have their own tab, so they're left out here.
+  const gone: AppliedGone[] = myApps
+    .filter((a) => !onBoard.has(a.postingId) && (a.detail as { kind?: string } | null)?.kind !== "job")
+    .map((a) => ({ postingId: a.postingId, title: a.title, company: a.company, location: a.location, url: a.url, deadline: a.deadline, appliedAt: a.appliedAt.getTime() }))
 
   const result: LoadResult = {
     mode: "cloud",
@@ -66,6 +74,7 @@ export async function loadState(opts: { refresh?: boolean } = {}): Promise<LoadR
       notes: Object.fromEntries(notes.map((n) => [n.postingId, n.text])),
       lastVisit: Date.now(),
       ...(v.layout ? { layout: v.layout as DashLayout } : {}),
+      ...(gone.length ? { gone } : {}),
     },
     prevVisit,
     myInbox: { requests: myReq.map(reqOut), reports: myRep.map(repOut) },
@@ -228,7 +237,10 @@ export async function setStatus(ids: string[], s: MyStatus | null) {
     return
   }
   // only postings this person can see
-  const visible = await prisma.posting.findMany({ where: { id: { in: list }, ...visibleTo(v) }, select: { id: true, title: true, company: true, location: true, url: true, deadline: true } })
+  const visible = await prisma.posting.findMany({
+    where: { id: { in: list }, ...visibleTo(v) },
+    select: { id: true, kind: true, title: true, company: true, location: true, locations: true, url: true, deadline: true, posted: true, term: true, mode: true, pay: true, reqId: true, summary: true, resp: true, quals: true },
+  })
   await prisma.$transaction(async (tx) => {
     for (const p of visible) {
       await tx.jobStatus.upsert({
@@ -244,7 +256,14 @@ export async function setStatus(ids: string[], s: MyStatus | null) {
       return
     }
     for (const p of visible) {
-      const snap = { title: p.title, company: p.company, location: p.location, url: p.url, deadline: p.deadline ? p.deadline.toISOString().slice(0, 10) : "" }
+      const snap = {
+        title: p.title, company: p.company, location: p.location, url: p.url, deadline: p.deadline ? p.deadline.toISOString().slice(0, 10) : "",
+        // the posting's text as it stood, for staff to read after it closes (see AppliedRole / RoleInfo)
+        detail: {
+          kind: p.kind, summary: p.summary, resp: p.resp, quals: p.quals, term: p.term, mode: p.mode, pay: p.pay, reqId: p.reqId,
+          posted: p.posted.toISOString().slice(0, 10), locations: p.locations,
+        },
+      }
       await tx.application.upsert({
         where: { userId_postingId: { userId: v.id, postingId: p.id } },
         create: { userId: v.id, postingId: p.id, ...snap },

@@ -26,7 +26,7 @@ const SOURCE: Record<StagedJob["review"]["source"], string> = {
  * flagged as vague or off-target, postings staff chose to hold, ones pulled back off the board, and
  * ones the daily open/closed check couldn't confirm (Approve puts them back; Reject keeps them off).
  */
-export function ReviewQueue({ onEdit, flash }: { onEdit: (s: StagedJob) => void; flash: boolean }) {
+export function ReviewQueue({ onEdit, flash }: { onEdit?: (s: StagedJob) => void; flash: boolean }) {
   const { staged, approve, pullToReview, saveStaged, setReviewStatus, dropStaged } = useApp()
   const [view, setView] = useState<"pending" | "rejected">("pending")
   const [sel, setSel] = useState<Set<string>>(new Set())
@@ -181,7 +181,7 @@ export function ReviewQueue({ onEdit, flash }: { onEdit: (s: StagedJob) => void;
                           )}
                         </div>
                         <div className="flex justify-end gap-1">
-                          <Button size="icon" variant="ghost" className="size-8" aria-label={`Edit ${s.title}`} title="Edit" onClick={() => onEdit(s)}><Pencil className="size-4" /></Button>
+                          {onEdit && <Button size="icon" variant="ghost" className="size-8" aria-label={`Edit ${s.title}`} title="Edit" onClick={() => onEdit(s)}><Pencil className="size-4" /></Button>}
                           {view === "pending" ? (
                             <>
                               <Button size="sm" variant="ghost" className="h-8" onClick={() => doReject([s.id])}>Reject</Button>
