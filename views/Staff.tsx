@@ -13,7 +13,7 @@ import { ReviewQueue } from "@/views/ReviewQueue"
  * Postings, people, requests, reports and the bin stay on the Admin page, which only admins have.
  */
 export default function Staff() {
-  const { me, mode } = useApp()
+  const { me } = useApp()
   if (!me.canEdit)
     return (
       <div className="mx-auto mt-[8vh] flex max-w-md flex-col gap-3 rounded-lg border bg-card p-6">
@@ -24,10 +24,7 @@ export default function Staff() {
     )
   return (
     <div className="flex flex-col gap-5">
-      <PageHead
-        title="Staff"
-        sub={mode === "cloud" ? "Where the job data stands, what needs a review, and which students applied to what." : "Staff tools: the review queue and student applications."}
-      />
+      <PageHead title="Staff" />
       <Refresh readOnly />
       <ReviewQueue flash={false} />
       <Applications />

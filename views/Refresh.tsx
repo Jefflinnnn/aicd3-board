@@ -147,7 +147,8 @@ export function Refresh({ readOnly = false }: { readOnly?: boolean }) {
   const liveStep: StepId | null = running && p ? (p.step === "done" ? "check" : p.step) : null
   const shown: StepId = picked ?? liveStep ?? "classify"
   const history = st?.runs.slice(1) ?? []
-  const host = last ? hostOf(last, p) : ""
+  // program staff get the status without the machinery: no computer names, run times, logs or earlier runs
+  const host = last && !readOnly ? hostOf(last, p) : ""
   const everyDays = st?.autoRefresh ? Math.max(1, Math.round(st.everyHours / 24)) : 1
   const heard = listening(st, now)
   const notHeard = st?.requestCheck
@@ -184,7 +185,7 @@ export function Refresh({ readOnly = false }: { readOnly?: boolean }) {
   )
 
   return (
-    <Panel id="admin-refresh" title="Job data refresh" sub="Scrapes the tracked companies' career sites, routes each internship with d3, and updates the job board.">
+    <Panel id="admin-refresh" title="Job data refresh" sub={readOnly ? undefined : "Scrapes the tracked companies' career sites, routes each internship with d3, and updates the job board."}>
       {/* the status line: what's happening, the schedule, and the two buttons */}
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3 border-b pb-4">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -199,7 +200,7 @@ export function Refresh({ readOnly = false }: { readOnly?: boolean }) {
               {!st ? "Loading…"
                 : !last ? "No refresh has run yet."
                 : running ? <>{last.trigger === "schedule" ? "Scheduled" : last.trigger === "setup" ? "d3 setup" : "Manual"} refresh{host && <> on <b className="font-medium">{host}</b></>}, started {when(last.startedAt)} · {took(last)} so far</>
-                : <>Last refresh <b className="font-medium">{when(last.startedAt)}</b>{host && <> on {host}</>} · took {took(last)}{last.trigger === "manual" && last.by ? ` · by ${last.by}` : ""}</>}
+                : <>Last refresh <b className="font-medium">{when(last.startedAt)}</b>{host && <> on {host}</>}{!readOnly && <> · took {took(last)}</>}{last.trigger === "manual" && last.by ? ` · by ${last.by}` : ""}</>}
             </span>
           </div>
           {st && (
@@ -222,7 +223,7 @@ export function Refresh({ readOnly = false }: { readOnly?: boolean }) {
             ) : (
               <p className={cn("text-xs", stale(st.lastScheduled, now) ? "text-warn" : "text-muted-foreground")}>
                 <Clock className="mr-1 inline size-3 -translate-y-px" />
-                Runs at 9 AM and 9 PM on {st.lastScheduled?.host || st.requestCheck?.host || "the GPU PC"}
+                Runs at 9 AM and 9 PM{!readOnly && <> on {st.lastScheduled?.host || st.requestCheck?.host || "the GPU PC"}</>}
                 {/* the latest scheduled run, unless it's the run already described above */}
                 {!st.lastScheduled
                   ? " · no scheduled run has reached this site yet (see the README)"
@@ -230,8 +231,8 @@ export function Refresh({ readOnly = false }: { readOnly?: boolean }) {
                     ? ` · last scheduled run ${when(st.lastScheduled.at)}: ${st.lastScheduled.status}`
                     : ""}
                 {stale(st.lastScheduled, now) && st.lastScheduled ? ". The last scheduled run was over a day ago: check the PC is on and signed in." : ""}
-                {st.queue && heard && " · picks up Refresh now within 5 minutes"}
-                {st.queue && !heard && (
+                {!readOnly && st.queue && heard && " · picks up Refresh now within 5 minutes"}
+                {!readOnly && st.queue && !heard && (
                   <span className={cn("block", now ? "text-warn" : "")}>
                     {`${notHeard}: Refresh now won't reach it until its request check is set up (scraper\\register_daily_refresh.ps1 -Url <this site>).`}
                   </span>
@@ -276,7 +277,7 @@ export function Refresh({ readOnly = false }: { readOnly?: boolean }) {
       ) : !last ? (
         <p className="py-8 text-center text-sm text-muted-foreground">No refresh has run yet.{readOnly ? "" : " Refresh now starts the first one."}</p>
       ) : !isRefresh ? (
-        <div className="mt-3"><RunRow run={last} detailed /></div>
+        <div className="mt-3"><RunRow run={last} detailed showLog={!readOnly} /></div>
       ) : (
         <div className="mt-4 flex flex-col gap-3">
           <RefreshSteps run={last} p={p} selected={shown} onSelect={setPicked} classifier={classifier} />
@@ -288,11 +289,11 @@ export function Refresh({ readOnly = false }: { readOnly?: boolean }) {
             {shown === "import" && <BoardStep run={last} p={p} running={running} />}
             {shown === "check" && <CheckStep p={p} running={running} />}
           </div>
-          <RunNotes run={last} />
+          <RunNotes run={last} showLog={!readOnly} />
         </div>
       )}
 
-      {history.length > 0 && (
+      {!readOnly && history.length > 0 && (
         <details className="mt-4 border-t pt-3 text-sm">
           <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Earlier runs ({history.length})</summary>
           <ul className="mt-1">{history.map((r) => <li key={r.id}><RunRow run={r} /></li>)}</ul>
@@ -368,7 +369,7 @@ function failureReason(log: string): string | null {
 }
 
 /** what needs attention about a run (why it failed, sites that couldn't be scraped…) and its log */
-function RunNotes({ run }: { run: RefreshRun }) {
+function RunNotes({ run, showLog = true }: { run: RefreshRun; showLog?: boolean }) {
   const s = run.summary
   const reason = run.status === "failed" || run.status === "cancelled" ? failureReason(run.log || "") : null
   const notes = [
@@ -377,11 +378,12 @@ function RunNotes({ run }: { run: RefreshRun }) {
     s?.classifierNote ? `${s.classifier === "rules" ? "Keyword rules classified this run" : "Keyword rules classified part of this run"}: ${s.classifierNote}` : null,
     s?.checkError ? `Re-checking open postings stopped early (${s.checkError}); the import was still saved.` : null,
   ].filter(Boolean) as string[]
-  if (!notes.length && (run.status === "running" || !run.log)) return null
+  const logged = showLog && run.status !== "running" && !!run.log
+  if (!notes.length && !logged) return null
   return (
     <div className="flex flex-col gap-1 text-xs">
       {notes.map((n) => <p key={n} className="text-warn"><AlertTriangle className="mr-1 inline size-3" />{n}</p>)}
-      {run.status !== "running" && run.log && (
+      {logged && (
         <details open={run.status === "failed"}>
           <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Log</summary>
           <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-muted px-3 py-2 font-mono text-[0.72rem] leading-relaxed text-muted-foreground">{run.log}</pre>
@@ -393,7 +395,7 @@ function RunNotes({ run }: { run: RefreshRun }) {
 }
 
 /** one earlier run on one line: when, how it went, what it changed */
-function RunRow({ run, detailed = false }: { run: RefreshRun; detailed?: boolean }) {
+function RunRow({ run, detailed = false, showLog = true }: { run: RefreshRun; detailed?: boolean; showLog?: boolean }) {
   const d = run.summary?.database
   const tone = run.status === "succeeded" ? "bg-good" : run.status === "partial" ? "bg-warn" : run.status === "failed" ? "bg-destructive" : "bg-muted-foreground"
   return (
@@ -408,7 +410,7 @@ function RunRow({ run, detailed = false }: { run: RefreshRun; detailed?: boolean
           {d ? `${run.summary?.dryRun ? "dry run · " : ""}+${d.added} new · ${d.staged} to review · ${d.closed} closed` : STATUS[run.status].label}
         </span>
       </div>
-      {(detailed || run.status === "failed") && <div className="mt-1 pl-5"><RunNotes run={run} /></div>}
+      {(detailed || run.status === "failed") && <div className="mt-1 pl-5"><RunNotes run={run} showLog={showLog} /></div>}
     </div>
   )
 }
