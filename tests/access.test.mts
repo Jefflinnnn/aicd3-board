@@ -1077,6 +1077,32 @@ describe("who applied to what", () => {
     assert.ok(rb.mode === "cloud" && !(rb.mine.gone ?? []).some((x) => x.postingId === "gn1"))   // someone else's applications aren't hers
   })
 
+  it("pulling, rejecting or binning a role keeps the student's applied mark and still lists it for her as no longer listed", async () => {
+    as(staff)
+    await A.saveJobs([job("rm1", { deadline: "2099-06-01" }), job("rm2", { deadline: "2099-06-01" }), job("rm3", { deadline: "2099-06-01" })])
+    as(alice)
+    await A.setStatus(["rm1", "rm2", "rm3"], "applied")
+    as(staff)
+    await A.pullToReview(["rm1"], "the posting is gone")
+    await A.setReviewStatus(["rm1"], "rejected")   // pulled from the board, then rejected in the queue
+    await A.moveToBin(["rm2"])
+    as(alice)
+    const r = await A.loadState()
+    assert.ok(r.mode === "cloud")
+    if (r.mode !== "cloud") return
+    // none of these are on her board any more...
+    assert.deepEqual(r.jobs.map((j) => j.id).filter((id) => id.startsWith("rm")), ["rm3"])
+    // ...her applied mark is still stored (the posting row still exists)...
+    assert.equal(r.mine.status["rm1"], "applied")
+    assert.equal(r.mine.status["rm2"], "applied")
+    // ...and the two that left are handed over as "no longer listed" so they stay in her Applied count
+    assert.deepEqual((r.mine.gone ?? []).map((g) => g.postingId).filter((id) => id.startsWith("rm")).sort(), ["rm1", "rm2"])
+    // and the lasting record staff see is untouched
+    as(staff)
+    const mine = (await AP.listApplications()).students.find((s) => s.id === alice.id)!.applications.map((a) => a.postingId)
+    for (const id of ["rm1", "rm2", "rm3"]) assert.ok(mine.includes(id), id)
+  })
+
   it("staff can read a role as it was posted, after it closed or was deleted", async () => {
     as(staff)
     await A.saveJobs([job("rv1", { deadline: "2099-06-01", summary: "y".repeat(120), resp: ["Run assays"], quals: ["PhD student"], term: "Summer 2027", pay: "$45/hr" })])

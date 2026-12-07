@@ -274,8 +274,12 @@ export default function JobBoard() {
     saved: sorted.filter((j) => saved.has(j.id) && rowMatches(j, views.saved, isNew, true)),
     done: sorted.filter((j) => applied.has(j.id) && rowMatches(j, views.done, isNew, true)),
   }), [sorted, views, saved, applied, isNew])
-  // applied roles that have left the board count too, whatever the filters (staff still see non-live roles in the list, so skip those)
-  const gone = useMemo(() => (mine.gone ?? []).filter((g) => !applied.has(g.postingId)), [mine.gone, applied])
+  // applied roles that have left the board count too, whatever the filters. A role moved to the bin or the review queue keeps
+  // its applied mark but isn't in this list, so what decides is whether it's listed here (staff do still get those rows).
+  const gone = useMemo(() => {
+    const listed = new Set(jobs.map((j) => j.id))
+    return (mine.gone ?? []).filter((g) => !listed.has(g.postingId))
+  }, [mine.gone, jobs])
   const goneShown = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return words.length ? gone.filter((g) => words.every((w) => [g.title, g.company, g.location].join(" ").toLowerCase().includes(w))) : gone
