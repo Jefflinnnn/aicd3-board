@@ -19,7 +19,8 @@ import { DEGREE_OPTIONS, degreeLevels, degreeMatch } from "@/lib/degree"
 import { BAY_AREA, DEFAULT_FILTERS, EMPTY_FILTERS, START_UNKNOWN, STATE_PREFIX, SORT_PRESETS, useApp, type DeadlineFilter, type JobFilters, type PostedFilter, type SortKey, type SortSpec, type StatusFilter } from "@/lib/state"
 import { CATS, COMPANIES, MONTH_NAMES, TYPES, ageDays, applyBy, canStartIn, catById, coById, daysLeft, fmt, isLive, isBayArea, jobLocations, milesFromHome, parse, store, type Job } from "@/lib/data"
 import type { MyStatus } from "@/lib/backend"
-import type { AppliedGone } from "@/lib/types"
+import type { AppliedGone, AppliedRole } from "@/lib/types"
+import { RoleViewDialog } from "@/components/RoleViewDialog"
 import { cn } from "@/lib/utils"
 
 /* ---------- filter vocabulary ---------- */
@@ -89,7 +90,9 @@ function rowMatches(j: Job, { q, filters }: TabView, isNew: (j: Job) => boolean,
 
 /** Roles they applied to that have left the board. Folded away so they don't crowd the list, but still part of the Applied count. */
 function GoneRoles({ items }: { items: AppliedGone[] }) {
+  const [viewing, setViewing] = useState<AppliedRole | null>(null)
   return (
+    <>
     <details className="group border-t">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-medium hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-0 -rotate-90" aria-hidden />
@@ -101,7 +104,14 @@ function GoneRoles({ items }: { items: AppliedGone[] }) {
         {items.map((g) => (
           <li key={g.postingId} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2.5 text-sm text-muted-foreground last:border-b-0">
             <span className="min-w-[220px] flex-1">
-              <span className="font-medium text-foreground">{g.title}</span>
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onClick={() => setViewing({ ...g, state: "closed" })}
+                className="rounded text-left font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {g.title}
+              </button>
               <span className="block text-xs">{[g.company, g.location].filter(Boolean).join(" · ")}</span>
             </span>
             <span className="text-xs tabular-nums">Applied {new Date(g.appliedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
@@ -115,6 +125,8 @@ function GoneRoles({ items }: { items: AppliedGone[] }) {
         ))}
       </ul>
     </details>
+    <RoleViewDialog role={viewing} onClose={() => setViewing(null)} forStudent />
+    </>
   )
 }
 
@@ -274,8 +286,12 @@ export default function JobBoard() {
     saved: sorted.filter((j) => saved.has(j.id) && rowMatches(j, views.saved, isNew, true)),
     done: sorted.filter((j) => applied.has(j.id) && rowMatches(j, views.done, isNew, true)),
   }), [sorted, views, saved, applied, isNew])
-  // applied roles that have left the board count too, whatever the filters (staff still see non-live roles in the list, so skip those)
-  const gone = useMemo(() => (mine.gone ?? []).filter((g) => !applied.has(g.postingId)), [mine.gone, applied])
+  // applied roles that have left the board count too, whatever the filters. A role moved to the bin or the review queue keeps
+  // its applied mark but isn't in this list, so what decides is whether it's listed here (staff do still get those rows).
+  const gone = useMemo(() => {
+    const listed = new Set(jobs.map((j) => j.id))
+    return (mine.gone ?? []).filter((g) => !listed.has(g.postingId))
+  }, [mine.gone, jobs])
   const goneShown = useMemo(() => {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return words.length ? gone.filter((g) => words.every((w) => [g.title, g.company, g.location].join(" ").toLowerCase().includes(w))) : gone

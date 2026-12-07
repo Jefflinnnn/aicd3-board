@@ -6,7 +6,7 @@
  */
 import { z } from "zod"
 import { db } from "@/lib/server/db"
-import { requireStaff } from "@/lib/server/access"
+import { requireActive, requireStaff } from "@/lib/server/access"
 import { toJob } from "@/lib/server/postings"
 import { ROLLING_DAYS, addDays, applyBy, isLive, iso, parse } from "@/lib/data"
 import type { Posting } from "@/lib/generated/prisma/client"
@@ -64,7 +64,24 @@ const text = (v: unknown): string => (typeof v === "string" ? v : "")
  */
 export async function getApplicationRole(postingId: string): Promise<RoleInfo | null> {
   await requireStaff()
+  return roleInfo(z.string().min(1).max(200).parse(postingId))
+}
+
+/**
+ * A student's own view of a role they applied to that has left the board (closed and cleared, rejected after a
+ * failed check, binned, or deleted for good): the posting if it still exists, else the copy saved when they applied.
+ * Only roles they have an application for; nothing about anyone else's.
+ */
+export async function getMyAppliedRole(postingId: string): Promise<RoleInfo | null> {
+  const v = await requireActive()
   const id = z.string().min(1).max(200).parse(postingId)
+  const mine = await db().application.findUnique({ where: { userId_postingId: { userId: v.id, postingId: id } } })
+  if (!mine) return null
+  return roleInfo(id, v.id)
+}
+
+/** the posting if it still exists, else the newest saved copy (only `userId`'s own when given) */
+async function roleInfo(id: string, userId?: string): Promise<RoleInfo | null> {
   const prisma = db()
   const p = await prisma.posting.findUnique({ where: { id } })
   if (p) {
@@ -75,7 +92,7 @@ export async function getApplicationRole(postingId: string): Promise<RoleInfo | 
       summary: j.summary, resp: j.resp, quals: j.quals, source: "posting",
     }
   }
-  const a = await prisma.application.findFirst({ where: { postingId: id }, orderBy: { appliedAt: "desc" } })
+  const a = await prisma.application.findFirst({ where: { postingId: id, ...(userId ? { userId } : {}) }, orderBy: { appliedAt: "desc" } })
   if (!a) return null
   const d = (a.detail && typeof a.detail === "object" ? a.detail : {}) as Record<string, unknown>
   const has = !!(text(d.summary) || textList(d.resp).length || textList(d.quals).length)
