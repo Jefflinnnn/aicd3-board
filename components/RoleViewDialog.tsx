@@ -61,7 +61,7 @@ export function RoleViewDialog({ role, onClose, forStudent = false }: { role: Ap
           <DialogTitle className="font-display text-2xl leading-tight">{role?.title}</DialogTitle>
           <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className={cn("rounded px-1.5 py-px text-xs font-medium", open ? "bg-good/15 text-good" : "bg-muted text-muted-foreground")}>{forStudent ? "No longer listed" : open ? "Live" : "Closed"}</span>
-            <span>{forStudent ? `You applied ${new Date(role!.appliedAt).toLocaleDateString("en-US", long)}` : standing.replace(/^(Live|Closed),? ?/, "")}</span>
+            <span>{forStudent ? (role ? `You applied ${new Date(role.appliedAt).toLocaleDateString("en-US", long)}` : "") : standing.replace(/^(Live|Closed),? ?/, "")}</span>
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-5 px-6 py-5">

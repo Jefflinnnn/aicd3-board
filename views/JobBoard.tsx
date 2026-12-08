@@ -635,7 +635,7 @@ export default function JobBoard() {
         <div key={tab} className="duration-200 ease-out animate-in fade-in">
           {rows.length === 0 ? (
             <p className="px-4 py-14 text-center text-sm text-muted-foreground">
-              {tab === "done" && !applied.size && !gone.length ? "Roles you mark as applied show up here." : tab === "saved" && !saved.size ? "Save roles with the bookmark to come back to them." : "No postings match these filters."}
+              {tab === "done" && !applied.size && !gone.length ? "Roles you mark as applied show up here." : tab === "done" && !anyFilter && gone.length ? "None of the roles you applied to are on the board right now. They're listed below." : tab === "saved" && !saved.size ? "Save roles with the bookmark to come back to them." : "No postings match these filters."}
               {onDefaults ? (
                 <> This is the default view: drug discovery and development roles in the Bay Area. <button className="text-primary hover:underline" onClick={showAll}>Show every role</button> or <button className="text-primary hover:underline" onClick={() => setDefaultView(false)}>turn the default view off</button></>
               ) : anyFilter ? (
