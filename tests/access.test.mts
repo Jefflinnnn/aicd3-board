@@ -1190,3 +1190,48 @@ describe("who applied to what", () => {
     assert.equal(await prisma.application.count({ where: { userId: alice.id } }), 0)
   })
 })
+
+describe("an admin viewing the board as a student", () => {
+  before(async () => {
+    await wipe()
+    await prisma.profile.createMany({ data: [
+      { id: admin.id, email: admin.email, emailVerified: true, role: "admin", status: "active" },
+      { id: staff.id, email: staff.email, emailVerified: true, role: "staff", status: "active" },
+    ] })
+    as(staff)
+    await A.saveJobs([job("va1", { deadline: "2099-06-01" }), job("va2", { deadline: "2099-06-01" }), job("va3", { deadline: "2099-06-01" })])
+    as(alice)
+    await A.setStatus(["va1", "va2"], "applied")
+    await A.setStatus(["va3"], "saved")
+    await A.setNote("va1", "my private note")
+    as(staff)
+    await A.pullToReview(["va2"], "the site showed a bot check")
+    await A.setReviewStatus(["va2"], "rejected")
+  })
+
+  it("only admins can open it", async () => {
+    as(alice)
+    await rejects(A.loadStudentView(alice.id))
+    as(staff)
+    await rejects(A.loadStudentView(alice.id))
+    as(admin)
+    await assert.rejects(A.loadStudentView(staff.id), /student/)   // only a student's view
+    await assert.rejects(A.loadStudentView("nobody"), /student/)
+  })
+
+  it("shows her lists and the roles that left the board, never her notes, and changes nothing about her", async () => {
+    const before = (await prisma.profile.findUnique({ where: { id: alice.id } }))!.lastVisit
+    as(admin)
+    const v = await A.loadStudentView(alice.id)
+    assert.equal(v.student.id, alice.id)
+    assert.deepEqual(v.mine.status, { va1: "applied", va2: "applied", va3: "saved" })
+    assert.deepEqual(v.mine.notes, {})
+    assert.deepEqual((v.mine.gone ?? []).map((g) => g.postingId), ["va2"])   // rejected after the check: off the board, still hers
+    assert.deepEqual(v.jobs.map((j) => j.id).sort(), ["va1", "va3"])        // live postings only, as she sees them
+    assert.equal((await prisma.profile.findUnique({ where: { id: alice.id } }))!.lastVisit?.getTime(), before?.getTime())
+    assert.equal(await prisma.auditLog.count({ where: { action: "people.view-as", actorId: admin.id, target: alice.id } }), 1)
+    // reading a role that left the board, from her own saved copy
+    const r = await AP.getApplicationRole("va2", alice.id)
+    assert.equal(r?.title, "Data Science Intern")
+  })
+})
