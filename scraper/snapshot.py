@@ -3,6 +3,7 @@
   python scraper/snapshot.py                 # PDFs for open internships that don't have one yet (40 per run)
   python scraper/snapshot.py --limit 300     # first run: catch up on everything that's open
   python scraper/snapshot.py --dry-run       # list what it would capture; nothing is saved
+  python scraper/snapshot.py --out pdfs --limit 10   # preview: save PDFs of open postings to a folder, upload nothing
 
 It asks the app which open postings have no PDF (GET /api/ingest/snapshots), opens each one's own page in
 headless Chromium (Playwright), prints it to PDF and sends it to the app (POST /api/ingest/snapshots), which
@@ -18,6 +19,7 @@ The app URL and token come from AICD3_URL and AICD3_INGEST_TOKEN (or SCRAPER_ING
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import random
 import re
@@ -91,13 +93,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--min-delay", type=float, default=2.0)
     ap.add_argument("--max-delay", type=float, default=4.0)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--out", help="preview: save PDFs of open postings (any, PDF or not) to this folder and upload nothing")
     args = ap.parse_args(argv)
 
     token = read_env(("AICD3_INGEST_TOKEN", "SCRAPER_INGEST_TOKEN"))
     if not token:
         print("No ingest token: put SCRAPER_INGEST_TOKEN in .env.local.", file=sys.stderr)
         return 1
-    r = app_call("GET", f"/api/ingest/snapshots?limit={max(1, min(args.limit, 200))}", args.url, token)
+    if args.out:   # preview works before the site has file storage: it only needs the list of open postings
+        r = app_call("GET", "/api/ingest/open", args.url, token)
+        if r.status_code == 200:
+            r._content = json.dumps({"postings": r.json()["postings"][: args.limit]}).encode()
+    else:
+        r = app_call("GET", f"/api/ingest/snapshots?limit={max(1, min(args.limit, 200))}", args.url, token)
     if r.status_code == 503:
         print(f"PDF snapshots are off on {args.url}: {r.json().get('error', '')}")
         return 0
@@ -105,7 +113,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Couldn't ask the app what to capture: HTTP {r.status_code} {r.text[:200]}", file=sys.stderr)
         return 1
     todo = r.json()["postings"]
-    print(f"{len(todo)} open postings without a PDF")
+    todo = [p for p in todo if str(p.get("url", "")).startswith("http")]
+    print(f"{len(todo)} open postings" + ("" if args.out else " without a PDF"))
     if not todo or args.dry_run:
         for p in todo:
             print(f"  would capture {p['company']}: {p['title']}  {p['url']}")
@@ -131,6 +140,14 @@ def main(argv: list[str] | None = None) -> int:
                 skipped += 1
                 print(f"  skipped {p['company']}: {p['title']} ({why})")
                 continue
+            if args.out:
+                os.makedirs(args.out, exist_ok=True)
+                name = re.sub(r"[^A-Za-z0-9 ._-]+", "", f"{p['company']} - {p['title']}")[:120].strip() + ".pdf"
+                with open(os.path.join(args.out, name), "wb") as f:
+                    f.write(pdf)
+                saved += 1
+                print(f"  saved {name} ({len(pdf) // 1000} KB)")
+                continue
             out = app_call("POST", f"/api/ingest/snapshots?id={p['id']}", args.url, token, data=pdf,
                            headers={"Content-Type": "application/pdf"})
             if out.status_code == 200:
@@ -140,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
                 skipped += 1
                 print(f"  couldn't save {p['company']}: {p['title']} (HTTP {out.status_code} {out.text[:120]})")
         browser.close()
-    print(f"PDF snapshots: {saved} saved, {skipped} skipped (tried again next run)")
+    print(f"PDF snapshots: {saved} saved{' to ' + os.path.abspath(args.out) if args.out else ''}, {skipped} skipped" + ("" if args.out else " (tried again next run)"))
     return 0
 
 
