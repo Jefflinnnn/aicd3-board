@@ -20,6 +20,7 @@ process.env.NEON_AUTH_COOKIE_SECRET = "x".repeat(40)
 process.env.SIGN_IN_EMAIL_DOMAINS = "school.edu,program.org,gmail.com"
 process.env.AUTO_APPROVE_EMAIL_DOMAINS = "school.edu"
 process.env.SCRAPER_INGEST_TOKEN = "t".repeat(48)
+process.env.SNAPSHOT_DIR = (await import("node:fs")).mkdtempSync((await import("node:os")).tmpdir() + "/aicd3-snapshots-")
 // a stand-in for `python3 scraper/pipeline.py`: prints a line, writes the summary, exits with FAKE_EXIT
 {
   const fs = await import("node:fs")
@@ -60,6 +61,8 @@ const closeRoute = await import("../app/api/ingest/close/route")
 const flagRoute = await import("../app/api/ingest/flag/route")
 const progressRoute = await import("../app/api/ingest/progress/route")
 const requestRoute = await import("../app/api/ingest/request/route")
+const snapIngest = await import("../app/api/ingest/snapshots/route")
+const snapView = await import("../app/api/snapshots/[id]/route")
 const prisma = db()
 
 const job = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -70,7 +73,7 @@ const job = (id: string, extra: Record<string, unknown> = {}) => ({
 const rejects = (p: Promise<unknown>, re = /permission|approval|sign in|access/i) => assert.rejects(p, re)
 
 async function wipe() {
-  for (const t of ["ScrapeRun", "Application", "JobStatus","JobNote", "CompanyRequest", "IssueReport", "Posting", "AccessGrant", "Profile", "SiteMeta", "AuditLog"])
+  for (const t of ["Snapshot", "ScrapeRun", "Application", "JobStatus","JobNote", "CompanyRequest", "IssueReport", "Posting", "AccessGrant", "Profile", "SiteMeta", "AuditLog"])
     await prisma.$executeRawUnsafe(`DELETE FROM "${t}"`)
 }
 
@@ -1233,5 +1236,60 @@ describe("an admin viewing the board as a student", () => {
     // reading a role that left the board, from her own saved copy
     const r = await AP.getApplicationRole("va2", alice.id)
     assert.equal(r?.title, "Data Science Intern")
+  })
+})
+
+describe("PDFs of posting pages", () => {
+  const pdf = (n = 2000) => { const b = new Uint8Array(n).fill(32); b.set(new TextEncoder().encode("%PDF-1.7\n")); return b }
+  const auth = (t = process.env.SCRAPER_INGEST_TOKEN!) => ({ authorization: "Bearer " + t })
+  const missing = async (t?: string) => snapIngest.GET(new Request("http://localhost/api/ingest/snapshots?limit=50", { headers: auth(t) }))
+  const send = (id: string, body: Uint8Array, t?: string) =>
+    snapIngest.POST(new Request("http://localhost/api/ingest/snapshots?id=" + id, { method: "POST", body: body as BodyInit, headers: { ...auth(t), "content-type": "application/pdf" } }))
+  const view = (id: string) => snapView.GET(new Request("http://localhost/api/snapshots/" + id), { params: Promise.resolve({ id }) })
+
+  before(async () => {
+    await wipe()
+    await prisma.profile.create({ data: { id: staff.id, email: staff.email, emailVerified: true, role: "staff", status: "active" } })
+    as(staff)
+    await A.saveJobs([job("sn1", { deadline: "2099-06-01" }), job("sn2", { deadline: "2099-06-01" }), job("sn3", { deadline: "2099-06-01" })])
+  })
+
+  it("the PC gets the postings without a PDF and sends one each; only with the ingest token, only real PDFs", async () => {
+    assert.equal((await missing("wrong".repeat(10))).status, 401)
+    const first = (await (await missing()).json()).postings.map((p: { id: string }) => p.id).sort()
+    assert.deepEqual(first, ["sn1", "sn2", "sn3"])
+    assert.equal((await send("sn1", pdf(), "wrong".repeat(10))).status, 401)
+    assert.equal((await send("sn1", new TextEncoder().encode("<html>" + " ".repeat(2000)))).status, 400)   // not a PDF
+    assert.equal((await send("sn1", pdf(4_100_000))).status, 413)
+    assert.equal((await send("nope", pdf())).status, 404)
+    assert.equal((await send("sn1", pdf())).status, 200)
+    assert.equal(((await (await send("sn1", pdf(3000))).json()) as { kept?: string }).kept, "existing")   // the first one is kept
+    assert.equal((await prisma.snapshot.findUnique({ where: { postingId: "sn1" } }))?.bytes, 2000)
+    assert.deepEqual((await (await missing()).json()).postings.map((p: { id: string }) => p.id).sort(), ["sn2", "sn3"])
+  })
+
+  it("staff, and students for live roles or ones they applied to, can open it, even after the posting is deleted", async () => {
+    as(alice)
+    await A.setStatus(["sn1"], "applied")
+    as(null)
+    assert.equal((await view("sn1")).status, 401)
+    as(alice)
+    let r = await view("sn1")
+    assert.equal(r.status, 200)
+    assert.equal(r.headers.get("content-type"), "application/pdf")
+    assert.equal(new TextDecoder().decode(new Uint8Array(await r.arrayBuffer()).slice(0, 5)), "%PDF-")
+    as(staff)
+    await A.moveToBin(["sn1"])
+    await A.deleteForever(["sn1"])
+    as(bob)
+    assert.equal((await view("sn1")).status, 404)   // gone from the board and he didn't apply
+    as(alice)
+    r = await view("sn1")
+    assert.equal(r.status, 200)                      // she applied: her record includes the PDF
+    const info = await AP.getMyAppliedRole("sn1")
+    assert.ok(info?.snapshotAt)
+    as(staff)
+    assert.equal((await view("sn1")).status, 200)
+    assert.equal((await view("sn2")).status, 404)    // no PDF taken
   })
 })
