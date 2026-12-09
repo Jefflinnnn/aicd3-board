@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Link from "next/link"
 import { useNow } from "@/lib/useNow"
 import { usePathname, useRouter } from "next/navigation"
-import { BriefcaseBusiness, Building2, ChevronRight, ChevronsUpDown, Keyboard, LogOut, Monitor, Moon, Sun, GraduationCap, LayoutDashboard, UserRoundSearch, Lock, PanelLeftClose, PanelLeftOpen, Search, Settings as SettingsIcon, ShieldCheck, ClipboardCheck } from "lucide-react"
+import { BriefcaseBusiness, Building2, ChevronRight, ChevronsUpDown, Keyboard, LogOut, Monitor, Moon, Sun, GraduationCap, LayoutDashboard, UserRoundSearch, Lock, PanelLeftClose, PanelLeftOpen, Search, Settings as SettingsIcon, ShieldCheck, ClipboardCheck, Eye } from "lucide-react"
 import { Toaster } from "@/components/ui/sonner"
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
@@ -16,6 +16,9 @@ import { toast } from "sonner"
 import { AppCtx, DEFAULT_SETTINGS, type AppState, type BoardTab, type JobFilters, type Settings, type ThemePref } from "@/lib/state"
 import { CATS, isLive, parse, setHomeLocation, sod, store, type Job } from "@/lib/data"
 import { useBackend } from "@/lib/backend"
+import { loadStudentView } from "@/lib/actions"
+import { reloadIfStale } from "@/lib/stale"
+import type { StudentView } from "@/lib/types"
 import { Gate } from "@/components/Gate"
 import { ReportDialog } from "@/components/ReportDialog"
 import { cn } from "@/lib/utils"
@@ -98,13 +101,35 @@ const hostTheme = document.documentElement.getAttribute("data-theme")
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
-  const backend = useBackend()
+  const real = useBackend()
+  // Admins can open the job board as one student sees it (Admin → People or Student applications), read-only,
+  // to check a problem she reports. Her lists, counts, roles that left the board and dashboard layout come
+  // from the server; her notes stay private; nothing is written while viewing.
+  const [viewAs, setViewAs] = useState<StudentView | null>(null)
+  const viewAsRef = useRef<StudentView | null>(null)
+  useEffect(() => { viewAsRef.current = viewAs })
+  const readOnly = useCallback(() => {
+    toast("Read-only while viewing as a student", { description: "Exit the student's view to make changes." })
+    return Promise.resolve()
+  }, [])
+  const backend = useMemo(() => {
+    if (!viewAs) return real
+    const no = () => readOnly()
+    return {
+      ...real,
+      jobs: viewAs.jobs, mine: viewAs.mine, prevVisit: viewAs.prevVisit,
+      myInbox: { requests: [], reports: [] }, myName: viewAs.student.name || viewAs.student.email,
+      setStatus: no as typeof real.setStatus, setNote: (() => { void readOnly() }) as typeof real.setNote, setLayout: no as typeof real.setLayout,
+      addRequest: (async () => { await readOnly(); return false }) as typeof real.addRequest,
+      addReport: (async () => { await readOnly(); return false }) as typeof real.addReport,
+    }
+  }, [real, viewAs, readOnly])
   // read by openJob without re-creating it on every change (PREVIEW: highlighted-role activity)
   const jobsRef = useRef<Job[]>([])
   useEffect(() => { jobsRef.current = backend.jobs })
   const { mode, jobs, mine, prevVisit, setStatus } = backend
   // Staff (employees) are the people who can edit this page. "Student view" lets staff see the page as a student would.
-  const isStaff = backend.me.canEdit
+  const isStaff = real.me.canEdit
   const [studentView, setStudentViewS] = useState(() => store.get<boolean>("studentView", false))
   const setStudentView = (v: boolean) => {
     setStudentViewS(v)
@@ -121,8 +146,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     toast(v ? "Showing the staff view" : "Back to the admin view")
   }
   const me = useMemo(
-    () => ({ ...backend.me, canEdit: backend.me.canEdit && !studentView, role: backend.me.role === "admin" && staffView ? ("staff" as const) : backend.me.role }),
-    [backend.me, studentView, staffView]
+    () => viewAs
+      ? { ...real.me, canEdit: false, role: "student" as const, name: viewAs.student.name, email: viewAs.student.email, roles: undefined }
+      : { ...real.me, canEdit: real.me.canEdit && !studentView, role: real.me.role === "admin" && staffView ? ("staff" as const) : real.me.role },
+    [real.me, studentView, staffView, viewAs]
   )
   const [reportOpen, setReportOpen] = useState(false)
   const [reportJob, setReportJob] = useState<string | null>(null)
@@ -226,6 +253,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     setLeaving(true)
     leaveTimer.current = window.setTimeout(() => router.push(hrefFor(p)), 160)
   }, [router])
+  const startViewAs = useCallback(async (studentId: string) => {
+    try {
+      const v = await loadStudentView(studentId)
+      setViewAs(v)
+      toast(`Viewing as ${v.student.name || v.student.email}`, { description: "Read-only. Her notes stay private." })
+      go("jobs")
+    } catch (e) {
+      if (!reloadIfStale(e)) toast("Couldn't open that student's view.")
+    }
+  }, [go])
+  const stopViewAs = useCallback(() => {
+    const was = viewAsRef.current
+    setViewAs(null)
+    toast("Back to your own view")
+    if (was) go("admin")
+  }, [go])
   const clearPendingFilter = useCallback(() => { setPendingFilter(null); setPendingTab(null) }, [])
   const openJob = useCallback((id: string) => {
     setJobId(id)
@@ -245,6 +288,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     ...backend,
     me,
     applied, saved, toggleApplied, isNew, settings, setSettings, dark, openJob, openReport, go,
+    viewingAs: viewAs?.student ?? null, startViewAs, stopViewAs,
     pendingFilter, pendingTab, clearPendingFilter, openCommand: () => setCmdOpen(true),
   }
   const job = jobs.find((j) => j.id === jobId) || null
@@ -306,9 +350,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return () => cancelAnimationFrame(t)
   }, [navPage, collapsed, me.canEdit, newCount, reviewCount])
 
-  const initials = (backend.myName || (mode === "preview" ? "Guest" : isStaff ? "Staff" : "Student"))
+  const initials = (real.myName || (mode === "preview" ? "Guest" : isStaff ? "Staff" : "Student"))
     .split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()
-  const roleLabel = backend.demo ? (studentView ? "Demo visitor, viewing as student" : "Demo visitor (admin view)") : isStaff ? (studentView ? (backend.me.role === "admin" ? "Admin, viewing as student" : "Staff, viewing as student") : backend.me.role === "admin" ? (staffView ? "Admin, viewing as staff" : "Admin") : "Program staff") : mode === "pending" ? "Waiting for approval" : "Student"
+  const roleLabel = viewAs ? `Viewing as ${viewAs.student.name || viewAs.student.email}` : backend.demo ? (studentView ? "Demo visitor, viewing as student" : "Demo visitor (admin view)") : isStaff ? (studentView ? (backend.me.role === "admin" ? "Admin, viewing as student" : "Staff, viewing as student") : backend.me.role === "admin" ? (staffView ? "Admin, viewing as staff" : "Admin") : "Program staff") : mode === "pending" ? "Waiting for approval" : "Student"
 
   const toggle = () => {
     const next = !collapsed
@@ -386,7 +430,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                       {!collapsed && (
                         <>
                           <span className="min-w-0 flex-1 leading-tight">
-                            <span className="block truncate font-medium text-sidebar-strong">{backend.myName || (mode === "preview" ? "Guest" : "You")}</span>
+                            <span className="block truncate font-medium text-sidebar-strong">{real.myName || (mode === "preview" ? "Guest" : "You")}</span>
                             <span className={cn("block truncate text-xs", studentView ? "text-primary" : "text-sidebar-muted")}>{roleLabel}</span>
                           </span>
                           <ChevronsUpDown className="size-3.5 shrink-0 text-sidebar-muted" />
@@ -398,7 +442,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </Tooltip>
                 <DropdownMenuContent side={collapsed ? "right" : "top"} align={collapsed ? "end" : "start"} className="w-60">
                   <DropdownMenuLabel className="font-normal">
-                    <span className="block text-sm font-medium">{backend.myName || (mode === "preview" ? "Guest" : "You")}</span>
+                    <span className="block text-sm font-medium">{real.myName || (mode === "preview" ? "Guest" : "You")}</span>
                     {backend.me.email && <span className="block truncate text-xs text-muted-foreground">{backend.me.email}</span>}
                     <span className="block text-xs text-muted-foreground">{roleLabel}</span>
                   </DropdownMenuLabel>
@@ -453,7 +497,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="hidden text-muted-foreground sm:inline">AICD3 Job Board</span>
                 <ChevronRight className="hidden size-3.5 text-muted-foreground/60 sm:inline" />
                 <span className="truncate font-medium">{PAGE_LABEL[navPage]}</span>
-                {studentView && <span className="ml-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Student view</span>}
+                {studentView && !viewAs && <span className="ml-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Student view</span>}
               </nav>
               <div className="ml-auto flex items-center gap-2">
                 <SyncPill mode={mode} updatedAt={backend.meta.lastUpdated} demo={backend.demo} />
@@ -468,6 +512,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
               </div>
             </header>
+            {viewAs && (
+              <div role="status" className="sticky top-12 z-20 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-primary/30 bg-primary/10 px-4 py-2 text-sm sm:px-6 lg:px-9">
+                <Eye className="size-4 shrink-0 text-primary" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  Viewing as <strong className="font-semibold">{viewAs.student.name || viewAs.student.email}</strong>
+                  <span className="text-muted-foreground"> · read-only, her notes are hidden. Filters and settings are yours, not hers.</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={stopViewAs}
+                  className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  Exit student view
+                </button>
+              </div>
+            )}
             {backend.demo && <DemoBanner />}
             <div key={page + ":" + CATS.map((c) => c.id).join(",") + ":" + settings.home} className={cn(
                 "page-enter mx-auto w-full max-w-[1320px] px-4 pb-16 pt-6 transition-[opacity,transform] duration-150 ease-in sm:px-6 lg:px-9 lg:pt-7",

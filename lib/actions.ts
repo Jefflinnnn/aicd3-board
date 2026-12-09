@@ -8,7 +8,7 @@
 import { z } from "zod"
 import { authConfigured } from "@/lib/auth/server"
 import { db, dbConfigured } from "@/lib/server/db"
-import { canSeeRoles, getViewer, isStaff, requireActive, requireStaff, type Viewer } from "@/lib/server/access"
+import { audit, canSeeRoles, getViewer, isStaff, requireActive, requireAdmin, requireStaff, type Viewer } from "@/lib/server/access"
 import {
   categorySchema, idSchema, idsSchema, jobSchema, loadCategories, purgeOldBin, reviewSchema, runImport, stagedSchema,
   toJob, toStaged, touchMeta, upsertLive, upsertStaged, type ImportSummary,
@@ -16,7 +16,7 @@ import {
 import { unstage } from "@/lib/review"
 import { Prisma } from "@/lib/generated/prisma/client"
 import type { Category, CompanyRequest, IssueReport, Job, StagedJob } from "@/lib/data"
-import type { AppliedGone, DashLayout, LoadResult, Me, Meta, MyStatus } from "@/lib/types"
+import type { AppliedGone, DashLayout, LoadResult, Me, Meta, Mine, MyStatus, StudentView } from "@/lib/types"
 
 const ms = (d: Date | null | undefined) => (d ? d.getTime() : undefined)
 
@@ -56,9 +56,7 @@ export async function loadState(opts: { refresh?: boolean } = {}): Promise<LoadR
   const onBoard = new Set(postings.filter((p) => p.state === "live").map((p) => p.id))
   // roles they applied to that have left the board (closed and cleared, moved to review or the bin, deleted): the saved
   // copy keeps them counted. Full-time roles have their own tab, so they're left out here.
-  const gone: AppliedGone[] = myApps
-    .filter((a) => !onBoard.has(a.postingId) && (a.detail as { kind?: string } | null)?.kind !== "job")
-    .map((a) => ({ postingId: a.postingId, title: a.title, company: a.company, location: a.location, url: a.url, deadline: a.deadline, appliedAt: a.appliedAt.getTime() }))
+  const gone = goneFrom(myApps, onBoard)
 
   const result: LoadResult = {
     mode: "cloud",
@@ -97,6 +95,46 @@ export async function loadState(opts: { refresh?: boolean } = {}): Promise<LoadR
     }
   }
   return result
+}
+
+type AppRow = { postingId: string; title: string; company: string; location: string; url: string; deadline: string; appliedAt: Date; detail: unknown }
+/** applied roles that are not on the board; full-time roles have their own tab, so they're left out */
+function goneFrom(apps: AppRow[], onBoard: Set<string>): AppliedGone[] {
+  return apps
+    .filter((a) => !onBoard.has(a.postingId) && (a.detail as { kind?: string } | null)?.kind !== "job")
+    .map((a) => ({ postingId: a.postingId, title: a.title, company: a.company, location: a.location, url: a.url, deadline: a.deadline, appliedAt: a.appliedAt.getTime() }))
+}
+
+/**
+ * Admins only: the job board as one student sees it right now (live postings, her saved and applied roles,
+ * the ones that left the board, her dashboard layout), to check a problem she reports. Read-only, her notes
+ * stay private, and nothing about her is changed (not even her last visit). Every use is in the audit log.
+ */
+export async function loadStudentView(userId: string): Promise<StudentView> {
+  const v = await requireAdmin()
+  const id = z.string().min(1).max(200).parse(userId)
+  const prisma = db()
+  const s = await prisma.profile.findUnique({ where: { id } })
+  if (!s || s.role !== "student") throw new Error("Only a student's view can be opened.")
+  const [postings, statuses, apps] = await Promise.all([
+    prisma.posting.findMany({ where: { kind: "internship", state: "live" }, orderBy: { posted: "desc" } }),
+    prisma.jobStatus.findMany({ where: { userId: id } }),
+    prisma.application.findMany({ where: { userId: id }, orderBy: { appliedAt: "desc" } }),
+  ])
+  await audit(v.id, "people.view-as", id)
+  const mine: Mine = {
+    status: Object.fromEntries(statuses.map((x) => [x.postingId, x.status as MyStatus])),
+    notes: {},   // a student's notes are hers alone
+    ...(s.layout ? { layout: s.layout as unknown as DashLayout } : {}),
+  }
+  const gone = goneFrom(apps, new Set(postings.map((p) => p.id)))
+  if (gone.length) mine.gone = gone
+  return {
+    student: { id: s.id, name: s.name, email: s.email, status: s.status },
+    jobs: postings.map(toJob),
+    mine,
+    prevVisit: ms(s.lastVisit) ?? null,
+  }
 }
 
 const reqOut = (r: { id: string; name: string; site: string; cat: string; email: string; why: string; date: string }): CompanyRequest =>

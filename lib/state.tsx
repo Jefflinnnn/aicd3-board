@@ -89,6 +89,10 @@ export interface AppState extends Backend {
   pendingTab: BoardTab | null
   clearPendingFilter: () => void
   openCommand: () => void
+  /** an admin viewing the board as this student (read-only), or null */
+  viewingAs: { id: string; name: string | null; email: string } | null
+  startViewAs: (studentId: string) => Promise<void>
+  stopViewAs: () => void
 }
 
 export const AppCtx = createContext<AppState | null>(null)

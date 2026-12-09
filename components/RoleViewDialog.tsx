@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { getApplicationRole, getMyAppliedRole } from "@/lib/application-actions"
 import { coById, fmt } from "@/lib/data"
 import { reloadIfStale } from "@/lib/stale"
+import { useApp } from "@/lib/state"
 import { cn } from "@/lib/utils"
 import { FileText } from "lucide-react"
 import type { AppliedRole, RoleInfo } from "@/lib/types"
@@ -28,16 +29,18 @@ const STUDENT_NOTE: Record<RoleInfo["source"], string> = {
 export function RoleViewDialog({ role, onClose, forStudent = false }: { role: AppliedRole | null; onClose: () => void; forStudent?: boolean }) {
   const [res, setRes] = useState<{ id: string; info: RoleInfo | null; failed?: boolean } | null>(null)
   const id = role?.postingId
+  // an admin viewing the board as a student reads it with staff access, from her saved copy
+  const asStudent = useApp().viewingAs?.id
 
   useEffect(() => {
     if (!id) return
     let off = false
-    ;(forStudent ? getMyAppliedRole : getApplicationRole)(id).then(
+    ;(forStudent && !asStudent ? getMyAppliedRole(id) : getApplicationRole(id, asStudent)).then(
       (info) => { if (!off) setRes({ id, info }) },
       (e) => { if (!off && !reloadIfStale(e)) setRes({ id, info: null, failed: true }) },
     )
     return () => { off = true }
-  }, [id, forStudent])
+  }, [id, forStudent, asStudent])
 
   const info = res && res.id === id ? res.info : null
   const loading = !!id && !(res && res.id === id)
