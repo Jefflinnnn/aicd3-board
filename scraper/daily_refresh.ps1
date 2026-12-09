@@ -18,7 +18,8 @@
 # After the internships, the same run looks for junior to mid-level full-time roles at the same companies
 # (pipeline.py --kind job) for the private Full-time roles tab; that part never touches the student board.
 # Only one refresh runs on this PC at a time (scraper\out\refresh.lock); a second one exits with code 3.
-# Logs: scraper\out\logs\pipeline-<date>-<time>.log (full run) and scraper\out\logs\daily-refresh.log (one line per run).
+# Logs: scraper\out\logs\pipeline-<date>-<time>.log (full run), snapshots-<date>-<time>.log (the posting PDFs)
+# and scraper\out\logs\daily-refresh.log (one line per run).
 param([switch]$DryRun, [switch]$AllowRules, [switch]$Manual, [switch]$NoRoles)
 $ErrorActionPreference = "Continue"
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
@@ -89,6 +90,15 @@ try {
   $summary = "classifier $($s.classifier); $($s.scraped) scraped; $($d.added) published, $($d.staged) to review, $($d.updated) updated, $($d.closed) closed, $($d.unlisted) moved to the bin"
 } catch {}
 Note "refresh $what. $summary"
+
+# a PDF of each new posting's page (scraper\snapshot.py), kept after the posting comes down. Never fails the refresh:
+# no Playwright on this PC or no file storage on the site just skips it, with the reason in the log.
+if (-not $DryRun -and ($code -eq 0 -or $code -eq 2)) {
+  $snapLog = Join-Path $LogDir "snapshots-$(Get-Date -Format 'yyyy-MM-dd-HHmm').log"
+  & $VPy scraper\snapshot.py --url $url *> $snapLog
+  $last = (Get-Content $snapLog -ErrorAction SilentlyContinue | Select-Object -Last 1)
+  Note "pdf snapshots: $(if ($last) { $last } else { 'no output' })"
+}
 
 # the private full-time roles (only PRIVATE_ROLES_EMAILS see them): same companies, d3 checks fit and seniority
 if (-not $NoRoles -and $code -ne 3 -and $code -ne 130) {

@@ -101,6 +101,8 @@ export interface RoleInfo {
   quals: string[]
   /** where this text came from */
   source: "posting" | "saved copy" | "title only"
+  /** when a PDF of the posting's page was saved (open it at /api/snapshots/<postingId>) */
+  snapshotAt?: number
 }
 /** A role a student applied to that is no longer on the board, kept from the copy saved when they applied. */
 export interface AppliedGone {

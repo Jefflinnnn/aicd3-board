@@ -280,3 +280,16 @@ model AuditLog {
 
   @@index([at])
 }
+
+/// A PDF of a posting's page, taken by the PC (scraper/snapshot.py) while the posting was live, so there is a
+/// record of it after the company takes it down. The file is in Vercel Blob (private, read through
+/// /api/snapshots/[id]); this row says where. No relation to Posting on purpose: it outlives the posting.
+model Snapshot {
+  postingId String   @id
+  /// the file's path in the blob store (or under SNAPSHOT_DIR in local development and tests)
+  pathname  String
+  bytes     Int
+  takenAt   DateTime @default(now())
+  /// the page that was captured
+  url       String   @default("")
+}

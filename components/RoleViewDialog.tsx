@@ -6,6 +6,7 @@ import { getApplicationRole, getMyAppliedRole } from "@/lib/application-actions"
 import { coById, fmt } from "@/lib/data"
 import { reloadIfStale } from "@/lib/stale"
 import { cn } from "@/lib/utils"
+import { FileText } from "lucide-react"
 import type { AppliedRole, RoleInfo } from "@/lib/types"
 
 const SOURCE_NOTE: Record<RoleInfo["source"], string> = {
@@ -102,6 +103,17 @@ export function RoleViewDialog({ role, onClose, forStudent = false }: { role: Ap
                   <h3 className="mb-1.5 text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Qualifications</h3>
                   <ul className="flex max-w-[65ch] list-disc flex-col gap-1 pl-5 text-[0.95rem]">{info.quals.map((r) => <li key={r}>{r}</li>)}</ul>
                 </section>
+              )}
+              {info.snapshotAt && (
+                <a
+                  href={`/api/snapshots/${encodeURIComponent(info.postingId)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex w-fit items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <FileText className="size-4" aria-hidden />
+                  Original posting (PDF, saved {new Date(info.snapshotAt).toLocaleDateString("en-US", long)})
+                </a>
               )}
               <p className="text-xs text-muted-foreground">{forStudent ? STUDENT_NOTE[info.source] : SOURCE_NOTE[info.source]}</p>
             </>

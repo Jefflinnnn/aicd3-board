@@ -82,6 +82,13 @@ export async function getMyAppliedRole(postingId: string): Promise<RoleInfo | nu
 
 /** the posting if it still exists, else the newest saved copy (only `userId`'s own when given) */
 async function roleInfo(id: string, userId?: string): Promise<RoleInfo | null> {
+  const info = await roleText(id, userId)
+  if (!info) return null
+  const snap = await db().snapshot.findUnique({ where: { postingId: id }, select: { takenAt: true } })
+  return snap ? { ...info, snapshotAt: snap.takenAt.getTime() } : info
+}
+
+async function roleText(id: string, userId?: string): Promise<RoleInfo | null> {
   const prisma = db()
   const p = await prisma.posting.findUnique({ where: { id } })
   if (p) {
