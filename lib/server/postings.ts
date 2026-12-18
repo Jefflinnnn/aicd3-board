@@ -47,7 +47,7 @@ export const jobSchema = z.object({
   score: z.number().int().min(0).max(100).optional(),
 })
 export const reviewSchema = z.object({
-  flags: z.array(text(300)).max(30),
+  flags: z.array(text(500)).max(30),
   source: z.enum(["import", "held", "pulled", "check"]),
   at: z.number().int().nonnegative(),
   status: z.enum(["pending", "rejected"]),

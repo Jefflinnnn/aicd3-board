@@ -433,7 +433,7 @@ describe("job IDs, locations and the open/closed check", () => {
     const review = row?.review as { source: string; flags: string[]; status: string }
     assert.equal(review.source, "check")
     assert.equal(review.status, "pending")
-    assert.match(review.flags[0], /Couldn't confirm.*answered 500/)
+    assert.equal(review.flags[0], "posting page answered 500")   // the checker's note as it sent it; the queue names the source
     assert.equal((await (await list(token())).json()).postings.length, 0) // not re-checked while in review
     assert.equal((await (await flag({ ids: [open[0].id] })).json()).flagged, 0) // already there
     assert.equal(await prisma.auditLog.count({ where: { action: "postings.check-unconfirmed" } }), 1)

@@ -10,14 +10,14 @@ export const dynamic = "force-dynamic"
  *   GET /api/ingest/open
  *   Authorization: Bearer $SCRAPER_INGEST_TOKEN
  *
- * Returns only what the check needs: id, company, job ID, link and title.
+ * Returns only what the check needs: id, company, job ID, link, title and deadline.
  */
 export async function GET(req: Request) {
   const refused = refuseIngest(req)
   if (refused) return refused
   const rows = await db().posting.findMany({
     where: { kind: "internship", state: "live", closed: false },
-    select: { id: true, company: true, reqId: true, url: true, title: true },
+    select: { id: true, company: true, reqId: true, url: true, title: true, deadline: true },
     orderBy: { company: "asc" },
   })
   return Response.json({ postings: rows })

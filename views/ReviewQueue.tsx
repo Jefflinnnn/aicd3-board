@@ -21,6 +21,15 @@ const SOURCE: Record<StagedJob["review"]["source"], string> = {
   check: "Couldn't confirm it's still open",
 }
 
+/** the short label for a flag (its verdict, or its first sentence); the whole note shows under "Why it's here" */
+const flagLabel = (f: string) => {
+  const t = f.replace(/^Couldn't confirm it's still open: /, "")
+  const verdict = t.match(/^(Most likely taken down|Probably still open|Deadline extended):/)
+  if (verdict) return verdict[1]
+  const first = t.split(/(?<=\.)\s/)[0]
+  return first.length > 90 ? first.slice(0, 88).trimEnd() + "…" : first
+}
+
 /**
  * Postings that need a person to look at them before students can see them: imports the checks
  * flagged as vague or off-target, postings staff chose to hold, ones pulled back off the board, and
@@ -172,8 +181,8 @@ export function ReviewQueue({ onEdit, flash }: { onEdit?: (s: StagedJob) => void
                         <div className="hidden flex-wrap gap-1.5 pt-0.5 md:flex">
                           {view === "pending" ? (
                             s.review.flags.filter(Boolean).map((f) => (
-                              <span key={f} className="inline-flex items-center gap-1 rounded-full bg-warn-soft px-2 py-0.5 text-xs text-warn">
-                                <AlertTriangle className="size-3" /> {f}
+                              <span key={f} title={f} className="inline-flex items-center gap-1 rounded-full bg-warn-soft px-2 py-0.5 text-xs text-warn">
+                                <AlertTriangle className="size-3" /> {flagLabel(f)}
                               </span>
                             ))
                           ) : (
@@ -198,9 +207,16 @@ export function ReviewQueue({ onEdit, flash }: { onEdit?: (s: StagedJob) => void
                             <div className="flex flex-col gap-3">
                               <div className="flex flex-wrap gap-1.5 md:hidden">
                                 {s.review.flags.filter(Boolean).map((f) => (
-                                  <span key={f} className="inline-flex items-center gap-1 rounded-full bg-warn-soft px-2 py-0.5 text-xs text-warn"><AlertTriangle className="size-3" /> {f}</span>
+                                  <span key={f} className="inline-flex items-center gap-1 rounded-full bg-warn-soft px-2 py-0.5 text-xs text-warn"><AlertTriangle className="size-3" /> {flagLabel(f)}</span>
                                 ))}
                               </div>
+                              {s.review.flags.some(Boolean) && (
+                                <Section title="Why it's here">
+                                  <ul className="flex flex-col gap-1.5">
+                                    {s.review.flags.filter(Boolean).map((f) => <li key={f} className="max-w-[70ch]">{f.replace(/^Couldn't confirm it's still open: /, (m) => (s.review.source === "check" ? "" : m))}</li>)}
+                                  </ul>
+                                </Section>
+                              )}
                               <Section title="Description">{s.summary || <i className="text-muted-foreground">None given</i>}</Section>
                               <Section title="Responsibilities">{s.resp.length ? <ul className="list-disc pl-4">{s.resp.map((r) => <li key={r}>{r}</li>)}</ul> : <i className="text-muted-foreground">None listed</i>}</Section>
                               <Section title="Qualifications">{s.quals.length ? <ul className="list-disc pl-4">{s.quals.map((r) => <li key={r}>{r}</li>)}</ul> : <i className="text-muted-foreground">None listed</i>}</Section>
