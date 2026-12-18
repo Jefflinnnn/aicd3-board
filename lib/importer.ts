@@ -1,7 +1,7 @@
 /**
  * Turns scraper output (JSON or CSV) into postings and works out what changes against what's already listed.
  */
-import { CATS, COMPANIES, TODAY, coById, iso, jobLocations, type Job, type StagedJob } from "./data"
+import { CATS, COMPANIES, TODAY, applyBy, coById, iso, jobLocations, type Job, type StagedJob } from "./data"
 import { reviewFlags, stage as toStage } from "./review"
 import { normalizeUrl } from "./validate"
 import { normalizeLocation } from "./locations"
@@ -279,6 +279,13 @@ export function planImport(text: string, existing: Job[], closeMissing: boolean,
       remember.set(r.id, { ...cur, review: { ...cur.review, seen: [...(cur.review.seen || []), ...fresh].slice(-30) } })
     }
   }
+  // the company moved the deadline later and the posting is open again: staff turned it down (often because the old
+  // deadline had passed or the site couldn't be checked), so it goes back to the review queue with a note, not to the board
+  const extended = (was: Job, n: Job) => !!was.deadline && !!n.deadline && n.deadline > was.deadline && n.deadline > iso(TODAY)
+  const extendedNote = (was: Job, n: Job) => `Deadline extended: the site now says apply by ${applyBy(n)} (it was ${applyBy(was)})`
+  const reopen = (r: StagedJob, n: Job) =>
+    restage.push({ ...r, ...n, id: r.id, posted: r.posted, addedAt: r.addedAt, sample: false,
+      review: { ...r.review, status: "pending", decidedAt: undefined, at: now, flags: [extendedNote(r, n)] } })
   const heldSeen = new Set<string>()
   const matched = new Set<string>() // existing postings this import saw
   const add: Job[] = []
@@ -317,15 +324,15 @@ export function planImport(text: string, existing: Job[], closeMissing: boolean,
     if (held) heldSeen.add(held.id)
     if (held) {
       // already in the review queue: keep it there (or keep it rejected), refreshing its details
-      if (held.review.status === "rejected") return void stillRejected(held, n)
-      const merged: StagedJob = { ...held, ...n, id: held.id, posted: held.posted, addedAt: held.addedAt, sample: false, review: { ...held.review, flags: [...reviewFlags(n, { catUnmatched: catMiss.has(i) }), ...(asked.get(i) || [])] } }
+      if (held.review.status === "rejected") return void (extended(held, n) ? reopen(held, n) : stillRejected(held, n))
+      const merged: StagedJob = { ...held, ...n, id: held.id, posted: held.posted, addedAt: held.addedAt, sample: false, review: { ...held.review, flags: [...(extended(held, n) ? [extendedNote(held, n)] : []), ...reviewFlags(n, { catUnmatched: catMiss.has(i) }), ...(asked.get(i) || [])] } }
       if (sameish(held, merged)) unchanged++
       else restage.push(merged)
       return
     }
     // not found exactly, but staff rejected this posting under another job ID, link or listing: it stays rejected
     const gone = !job && !old && turnedDown.find(n)
-    if (gone) return void stillRejected(gone, n)
+    if (gone) return void (extended(gone, n) ? reopen(gone, n) : stillRejected(gone, n))
     if (!old) {
       const fresh = { ...n, id: "j" + now.toString(36) + i.toString(36) }
       const flags = [...reviewFlags(fresh, { catUnmatched: catMiss.has(i) }), ...(asked.get(i) || [])]

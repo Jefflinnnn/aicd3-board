@@ -79,6 +79,37 @@ describe("start window", () => {
     assert.equal(fresh.stage.length, 1)
     assert.equal(fresh.hold.length, 0)
   })
+  it("a deadline the company extended brings a posting back: live ones update, turned-down ones go back to review", () => {
+    const row = { title: "Intern - Computational Toxicology", company: "gilead", locations: ["Foster City, CA"], category: "discovery",
+      first_seen: iso(addDays(TODAY, -40)), url: "https://gilead.wd1.myworkdayjobs.com/job/R0077", req_id: "R0077",
+      description: "Model liver toxicity.", responsibilities: [], qualifications: [] }
+    const later = iso(addDays(TODAY, 20))
+    const first = planImport(JSON.stringify({ postings: [{ ...row, deadline: iso(addDays(TODAY, -3)) }] }), [], false)
+    const old = { ...[...first.add, ...first.stage][0], id: "j1" }
+    assert.equal(isLive(old), false)   // past its deadline: off the board
+    // still a live posting (or one marked closed): the new deadline is taken and it's open again
+    for (const closed of [false, true]) {
+      const p = planImport(JSON.stringify({ postings: [{ ...row, deadline: later }] }), [{ ...old, closed }], true)
+      assert.equal(p.update[0]?.deadline, later)
+      assert.ok(isLive(p.update[0]))
+    }
+    // turned down in the review queue (e.g. "showed a bot check" after the old deadline): back to review, with a note
+    const rejected = { ...old, review: { flags: ["Showed a bot check"], source: "check" as const, at: 1, status: "rejected" as const, decidedAt: 2 } }
+    const p = planImport(JSON.stringify({ postings: [{ ...row, deadline: later }] }), [], true, [rejected])
+    assert.equal(p.restage.length, 1)
+    assert.equal(p.restage[0].review.status, "pending")
+    assert.equal(p.restage[0].deadline, later)
+    assert.match(p.restage[0].review.flags[0], /^Deadline extended: the site now says apply by /)
+    // the same deadline as before: it stays turned down
+    const same = planImport(JSON.stringify({ postings: [{ ...row, deadline: rejected.deadline }] }), [], true, [rejected])
+    assert.equal(same.restage.length, 0)
+    assert.equal(same.rejected, 1)
+    // still waiting in review: the note is added and the new deadline kept
+    const pending = { ...rejected, review: { ...rejected.review, status: "pending" as const, decidedAt: undefined } }
+    const q = planImport(JSON.stringify({ postings: [{ ...row, deadline: later }] }), [], true, [pending])
+    assert.equal(q.restage[0]?.deadline, later)
+    assert.match(q.restage[0].review.flags[0], /^Deadline extended/)
+  })
   it("a category fixed by the scraper updates the posting", () => {
     const existing = { ...job({ category: "tech", posted: iso(TODAY) }), id: "j1" }
     const row = { title: existing.title, company: "gilead", locations: ["Foster City, CA"], category: "discovery", deadline: "",
