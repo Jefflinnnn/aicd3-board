@@ -36,6 +36,14 @@ export interface Me {
 }
 
 /** Everything the app needs on load, scoped to what this person may see. */
+/** what an admin sees when viewing the job board as one student (loadStudentView) */
+export interface StudentView {
+  student: { id: string; name: string | null; email: string; status: string }
+  jobs: Job[]
+  mine: Mine
+  prevVisit: number | null
+}
+
 export type LoadResult =
   | { mode: "preview"; demo?: boolean }
   | { mode: "signedout" | "unavailable" }

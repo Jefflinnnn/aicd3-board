@@ -62,9 +62,12 @@ const text = (v: unknown): string => (typeof v === "string" ? v : "")
  * ones stay for good until staff delete them) that is the posting itself; once it's gone, the copy saved when
  * the first student applied. Titles and companies alone are all that's left of very old ones.
  */
-export async function getApplicationRole(postingId: string): Promise<RoleInfo | null> {
+/** `userId`: prefer that student's own saved copy (an admin viewing the board as her) */
+export async function getApplicationRole(postingId: string, userId?: string): Promise<RoleInfo | null> {
   await requireStaff()
-  return roleInfo(z.string().min(1).max(200).parse(postingId))
+  const id = z.string().min(1).max(200).parse(postingId)
+  const uid = userId === undefined ? undefined : z.string().min(1).max(200).parse(userId)
+  return (uid && (await roleInfo(id, uid))) || roleInfo(id)
 }
 
 /**

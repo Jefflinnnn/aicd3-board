@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { ChevronRight, Search } from "lucide-react"
+import { ChevronRight, Eye, Search } from "lucide-react"
 import { toast } from "sonner"
 import { Input } from "@/components/ui/input"
 import { Panel } from "@/components/common"
@@ -106,7 +106,7 @@ function RoleButton({ a, onOpen }: { a: AppliedRole; onOpen: (a: AppliedRole) =>
  * Each application keeps its own copy of the role, so ones that have since closed or been deleted still show.
  */
 export function Applications({ flash }: { flash?: boolean }) {
-  const { mode } = useApp()
+  const { mode, me, startViewAs } = useApp()
   const [students, setStudents] = useState<StudentApplications[] | null>(null)
   const [q, setQ] = useState("")
   const [show, setShow] = useState<Show>("all")
@@ -242,6 +242,16 @@ export function Applications({ flash }: { flash?: boolean }) {
                     <p className="min-w-0 flex-1 basis-[calc(100%-1.75rem)] truncate font-medium sm:basis-0">{s.name || s.email}</p>
                     {s.status === "blocked" && <span className="rounded border border-destructive/40 px-1.5 py-px text-xs text-destructive">Blocked</span>}
                     <Counts roles={s.applications} />
+                    {me.role === "admin" && s.status === "active" && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.preventDefault(); startViewAs(s.id) }}
+                        className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`View the job board as ${s.name || s.email}`}
+                      >
+                        <Eye className="size-3.5" aria-hidden /> View as
+                      </button>
+                    )}
                     <span className="w-28 text-right text-xs tabular-nums text-muted-foreground">first {day(Math.min(...s.applications.map((a) => a.appliedAt)))}</span>
                   </summary>
                   <div className="bg-muted/30 pb-2">

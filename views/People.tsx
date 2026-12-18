@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Check, MailPlus, ShieldAlert, UserX } from "lucide-react"
+import { Check, MailPlus, ShieldAlert, UserX, Eye } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -25,7 +25,7 @@ const ROLE_LABEL: Record<Role, string> = { student: "Student", staff: "Staff", a
  * and (admins only) make people staff or admin.
  */
 export function People({ flash }: { flash?: boolean }) {
-  const { mode, me, demo } = useApp()
+  const { mode, me, demo, startViewAs } = useApp()
   const [people, setPeople] = useState<Person[] | null>(null)
   const [invites, setInvites] = useState<Invite[]>([])
   const [viewerRole, setViewerRole] = useState<Role>("staff")
@@ -211,6 +211,11 @@ export function People({ flash }: { flash?: boolean }) {
                   )}
                   {canTouch && p.status !== "blocked" && (
                     <Button size="sm" variant="ghost" className="h-8" disabled={busy} onClick={() => run(() => setAccess(p.id, { status: "blocked" }), "Blocked")}>Block</Button>
+                  )}
+                  {isAdmin && p.role === "student" && p.status === "active" && !demo && (
+                    <Button size="sm" variant="ghost" className="h-8" disabled={busy} onClick={() => startViewAs(p.id)} aria-label={`View the job board as ${p.name || p.email}`}>
+                      <Eye className="size-3.5" /> View as
+                    </Button>
                   )}
                   {isAdmin && !self && (
                     <Button size="sm" variant="ghost" className="h-8 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={busy} onClick={() => setRemoving(p)}>
