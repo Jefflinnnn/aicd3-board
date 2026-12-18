@@ -63,6 +63,48 @@ class Checks(unittest.TestCase):
         self.assertEqual(sorted((r.id, r.status) for r in got), [("a", "closed"), ("b", "closed")])
 
 
+class Notes(unittest.TestCase):
+    """The review-queue note: what happened, in plain words, and what else is known."""
+    URL = "https://careers.abbvie.com/en/job/intern-in-north-chicago-il-jid-2680"
+
+    def blocked(self, body="<html>Access Denied</html>", status=403):
+        return co.check(FakeClient(lambda m, u, k: make_resp(u, status, body, "text/html")), posting(self.URL, "abbvie"))
+
+    def test_a_bare_403_is_not_called_a_bot_check(self):
+        self.assertEqual(self.blocked().reason, "the site refused to show the page (HTTP 403)")
+        challenge = self.blocked("<html><title>Just a moment...</title><script>_cf_chl_opt={}</script></html>")
+        self.assertEqual(challenge.reason, "the site showed a bot check")
+
+    def test_missing_from_the_listing_says_taken_down(self):
+        p = {**posting(self.URL, "abbvie"), "reqId": "2680", "deadline": "2026-01-15"}
+        r = self.blocked()
+        listing = {"abbvie": {"ok": True, "count": 12, "keys": ["id:9999"]}}
+        note = co.explain(r, p, listing)
+        self.assertTrue(note.startswith("Most likely taken down: it's no longer on the company's careers listing in this refresh (12 other postings found)"))
+        self.assertIn("the site refused to show the page (HTTP 403)", note)
+        self.assertIn("Its deadline was Jan 15, 2026.", note)
+        self.assertIn("Reject unless", note)
+        self.assertLessEqual(len(note), 400)
+
+    def test_still_listed_says_probably_open(self):
+        p = {**posting(self.URL, "abbvie"), "reqId": "2680", "deadline": "2099-06-01"}
+        note = co.explain(self.blocked(), p, {"abbvie": {"ok": True, "count": 12, "keys": sorted(co.listing_keys(p))}})
+        self.assertTrue(note.startswith("Probably still open: it's still on the company's careers listing"))
+        self.assertIn("Its listed deadline is Jun 1, 2099.", note)
+        self.assertNotIn("Reject", note)
+        self.assertIn("Approve if", note)
+
+    def test_listing_unreadable_or_missing(self):
+        p = posting(self.URL, "abbvie")
+        self.assertIn("couldn't be read in this refresh either", co.explain(self.blocked(), p, {"abbvie": {"ok": False, "count": 0, "keys": []}}))
+        self.assertEqual(co.explain(self.blocked(), p, None), "The site refused to show the page (HTTP 403).")
+
+    def test_listing_keys_keep_the_query(self):
+        a = co.listing_keys({"url": "https://www.revmed.com/careers-list/?gh_jid=5"})
+        b = co.listing_keys({"url": "https://www.revmed.com/careers-list/?gh_jid=6"})
+        self.assertNotEqual(a, b)
+
+
 class ManualReview(unittest.TestCase):
     def test_maintenance_page_is_unknown_not_a_crash(self):
         url = "https://amgen.wd1.myworkdayjobs.com/Careers/job/X/Intern_R-1"
@@ -163,3 +205,18 @@ class LeverAndEightfold(unittest.TestCase):
         self.assertEqual((run(self.LEVER, 200), run(self.LEVER, 404), run(self.LEVER, 503)), ("open", "closed", "unknown"))
         self.assertEqual(run(self.EIGHTFOLD, 200, json.dumps({"id": 562949978740495})), "open")
         self.assertEqual((run(self.EIGHTFOLD, 404), run(self.EIGHTFOLD, 200, "{}"), run(self.EIGHTFOLD, 500)), ("closed", "unknown", "unknown"))
+
+
+class PastDeadline(unittest.TestCase):
+    def test_postings_past_their_deadline_are_not_checked(self):
+        seen = []
+        ps = [{**posting("https://jobs.boehringer-ingelheim.com/job/A/1438182733/", "boehringer", "old"), "deadline": "2020-01-01"},
+              {**posting("https://jobs.boehringer-ingelheim.com/job/B/1438182734/", "boehringer", "new"), "deadline": "2099-01-01"}]
+
+        def handler(m, u, k):
+            seen.append(u)
+            return make_resp(u, 403, "<html>Access Denied</html>", "text/html")
+        sent = ManualReview.run_main(ManualReview(), ps, handler, "--apply")
+        self.assertTrue(all("1438182733" not in u for u in seen))
+        self.assertEqual(sent["/api/ingest/flag"]["ids"], ["new"])
+        self.assertTrue(sent["/api/ingest/flag"]["reasons"]["new"].startswith("The site refused to show the page (HTTP 403)."))

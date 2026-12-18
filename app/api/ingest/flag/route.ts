@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   } catch {
     return Response.json({ error: "Send JSON: {\"ids\": [...]}" }, { status: 400 })
   }
-  const parsed = z.object({ ids: idsSchema, reasons: z.record(z.string(), z.string().max(300)).optional() }).safeParse(body)
+  const parsed = z.object({ ids: idsSchema, reasons: z.record(z.string(), z.string().max(450)).optional() }).safeParse(body)
   if (!parsed.success) return Response.json({ error: "ids must be a list of posting ids" }, { status: 400 })
   const { ids, reasons = {} } = parsed.data
   const rows = await db().posting.findMany({ where: { id: { in: ids }, kind: "internship", state: "live", closed: false } })
@@ -35,7 +35,8 @@ export async function POST(req: Request) {
     const n = await upsertStaged(tx, rows.map((r) => ({
       ...toJob(r),
       review: {
-        flags: [("Couldn't confirm it's still open: " + (reasons[r.id] || "no answer from the site")).slice(0, 300)],
+        // the queue already says "Couldn't confirm it's still open" for these; the flag is the checker's note
+        flags: [(reasons[r.id] || "No answer from the site.").slice(0, 500)],
         source: "check" as const, at: now, status: "pending" as const,
       },
     })), ["live"])

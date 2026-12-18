@@ -489,8 +489,19 @@ def _main(argv: list[str] | None = None) -> int:
         os.environ["AICD3_INGEST_TOKEN"] = token
         print("\nRe-checking open postings…", flush=True)
         report_path = os.path.join(args.out, "check_open.json")
+        # what each company's careers listing showed in this scrape, so a posting the checker can't open can be
+        # told apart: still listed (the site just blocks direct checks) or gone from the listing (taken down)
+        listing_path = os.path.join(args.out, "listing.json")
+        listing = {}
+        for name, st in status.items():
+            cid = pi.COMPANIES.get(name, {}).get("id") or name
+            mine = [p for p in postings if p.company == name]
+            listing[cid] = {"ok": st.startswith("ok"), "count": len(mine),
+                            "keys": sorted({k for p in mine for k in check_open.listing_keys({"reqId": p.req_id, "url": p.url})})}
+        with open(listing_path, "w", encoding="utf-8") as f:
+            json.dump(listing, f)
         try:   # the postings are already imported; a problem here shouldn't lose the run's results
-            rc = check_open.main(["--apply", "--url", args.url, "--report", report_path])
+            rc = check_open.main(["--apply", "--url", args.url, "--report", report_path, "--listing", listing_path])
             if rc:
                 print(f"[warning] re-check stopped early (exit {rc}); see the lines above", flush=True)
                 checked_error = f"exit {rc}"

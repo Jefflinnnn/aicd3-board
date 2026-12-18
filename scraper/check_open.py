@@ -26,6 +26,13 @@ as "unknown": it is never closed automatically. With --apply it goes to the staf
 ("Couldn't confirm it's still open"), off the job board until staff Approve it (back on the board)
 or Reject it (kept off).
 
+Each one sent to review carries a note that says what happened in plain words and what else is known: whether the
+posting was still on the company's careers listing in the same refresh (--listing, written by pipeline.py), and
+whether its deadline has passed. A posting missing from a listing that scraped fine was almost certainly taken down.
+
+Postings whose deadline has already passed are not checked: they're off the board already, and a later deadline
+is picked up by the next scrape of the careers site.
+
 One exception: when every posting on a site comes back unknown (the whole site is down, in
 maintenance or blocking us), the postings stay on the board and are only reported, so one bad
 morning on a career site doesn't empty that company from the board. Use --flag-site-outages to
@@ -42,6 +49,7 @@ import sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from datetime import date
 from urllib.parse import parse_qs, urlparse
 
 import requests
@@ -71,6 +79,7 @@ class Result:
     status: str  # open | closed | unknown
     reason: str
     site_down: bool = False  # unknown because the whole site failed, not this posting
+    note: str = ""           # the plain-words note shown in the review queue (unknown ones only)
 
 
 SITE_DOWN_MIN = 3  # a site needs at least this many postings, all unknown, to count as down
@@ -216,10 +225,56 @@ def check(client: pi.PoliteClient, p: dict) -> Result:
         return res("open", "posting page is live")
     except pi.UnavailableError:
         return res("unknown", "the site is down for maintenance")
-    except pi.BlockedError:
-        return res("unknown", "the site showed a bot check")
+    except pi.BlockedError as e:
+        # a bare 401/403 is how many career sites answer for a posting that was removed; a challenge page is a real bot check
+        m = re.search(r"; HTTP (40[13])\)", str(e))
+        return res("unknown", f"the site refused to show the page (HTTP {m.group(1)})" if m else "the site showed a bot check")
     except (requests.RequestException, ValueError, KeyError) as e:
         return res("unknown", f"request failed: {e.__class__.__name__}")
+
+
+def _day(iso: str) -> str:
+    """2026-12-15 -> Dec 15, 2026"""
+    try:
+        return date.fromisoformat(iso[:10]).strftime("%b %-d, %Y") if os.name != "nt" else date.fromisoformat(iso[:10]).strftime("%b %#d, %Y")
+    except ValueError:
+        return iso
+
+
+def listing_keys(p: dict) -> set[str]:
+    """what identifies a posting on a careers listing: its job ID and its link (without query or trailing slash)"""
+    keys = set()
+    if p.get("reqId") or p.get("req_id"):
+        keys.add("id:" + str(p.get("reqId") or p.get("req_id")).strip().lower())
+    url = (p.get("url") or "").strip()
+    if url:
+        u = urlparse(url)
+        keys.add("url:" + u.netloc.lower() + u.path.rstrip("/") + ("?" + u.query if u.query else ""))
+    return keys
+
+
+def explain(r: "Result", p: dict, listing: dict | None) -> str:
+    """The review-queue note for a posting that couldn't be confirmed. It leads with the likely answer when the same
+    refresh's careers listing gives one ("Most likely taken down: ..."), then what happened and the deadline."""
+    what = r.reason
+    seen = (listing or {}).get(p.get("company", ""))
+    dl = (p.get("deadline") or "")[:10]
+    when = ("" if not dl else f" Its deadline was {_day(dl)}." if dl <= date.today().isoformat() else f" Its listed deadline is {_day(dl)}.")
+    if seen and seen.get("ok"):
+        n = seen.get("count", 0)
+        if listing_keys(p) & set(seen.get("keys", [])):
+            note = (f"Probably still open: it's still on the company's careers listing in this refresh, but when its own page "
+                    f"was checked, {what}.{when} Approve if the posting opens for you.")
+        else:
+            note = (f"Most likely taken down: it's no longer on the company's careers listing in this refresh ({n} other "
+                    f"posting{'' if n == 1 else 's'} found), and when its own page was checked, {what}.{when} "
+                    "Reject unless you can still open it on the company's site.")
+    else:
+        note = what[:1].upper() + what[1:] + "."
+        if seen:
+            note += " The company's careers listing couldn't be read in this refresh either, so there's no second check."
+        note += when
+    return note[:400]
 
 
 # Workday hosts of companies marked "impersonate" in pharma_internships.COMPANIES (Eli Lilly's wd115)
@@ -276,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--min-delay", type=float, default=1.5)
     ap.add_argument("--max-delay", type=float, default=3.0)
     ap.add_argument("--report", default="scraper/out/check_open.json", help="where to save the full results")
+    ap.add_argument("--listing", help="JSON from pipeline.py: what each company's careers listing showed in this refresh")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
@@ -285,11 +341,26 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     postings = app_call("GET", "/api/ingest/open", args.url, token)["postings"]
-    print(f"Checking {len(postings)} open postings…")
+    today = date.today().isoformat()
+    # deadline is exclusive (a posting "closing Dec 16" takes its last applications on Dec 15): on or after it, it's off the board
+    past = [p for p in postings if (p.get("deadline") or "")[:10] and (p.get("deadline") or "")[:10] <= today]
+    postings = [p for p in postings if p not in past]
+    listing = None
+    if args.listing:
+        try:
+            with open(args.listing, encoding="utf-8") as f:
+                listing = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f"[warning] couldn't read the listing file ({e}); notes won't say whether postings were still listed")
+    print(f"Checking {len(postings)} open postings…" + (f" ({len(past)} past their deadline are already off the board: not checked)" if past else ""))
     client = pi.PoliteClient(args.min_delay, args.max_delay)
     results = check_all(postings, client, max(1, min(args.workers, 6)))
 
     mark_site_outages(results, postings)
+    by_id = {p["id"]: p for p in postings}
+    for r in results:
+        if r.status == "unknown":
+            r.note = explain(r, by_id.get(r.id, {}), listing)
     closed = [r for r in results if r.status == "closed"]
     unknown = [r for r in results if r.status == "unknown"]
     to_flag = [r for r in unknown if args.flag_site_outages or not r.site_down]
@@ -319,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Marked {out['closed']} as taken down.")
     if to_flag:
         out = app_call("POST", "/api/ingest/flag", args.url, token,
-                       {"ids": [r.id for r in to_flag], "reasons": {r.id: r.reason[:250] for r in to_flag}})
+                       {"ids": [r.id for r in to_flag], "reasons": {r.id: (r.note or r.reason)[:400] for r in to_flag}})
         print(f"Sent {out['flagged']} to the review queue for a manual check.")
     return 0
 

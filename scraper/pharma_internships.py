@@ -432,7 +432,8 @@ class PoliteClient:
             interstitial = "cf-mitigated: challenge"
         widget = next((m for m in ("cf-chl", "challenge-platform", "g-recaptcha", "hcaptcha") if m in head), None)
         soft_marker = next((m for m in BLOCK_MARKERS if m in head), None)
-        why = ("HTTP %d" % status if status in (401, 403) else interstitial
+        # a challenge page is named first (it's a real bot check); a bare 401/403 is often just a removed page
+        why = (interstitial or ("HTTP %d" % status if status in (401, 403) else None)
                or (widget if status != 200 else None) or (soft_marker if status in (429, 503) else None))
         if why:
             server = resp.headers.get("Server", "?")
